@@ -1,0 +1,30 @@
+
+# Virtual environments and Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Credentials
+.env
+.env.*
+!.env.example
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Local data and generated artifacts
+/data/
+/runs/
+/models/
+*.safetensors
+*.ckpt
+*.gguf
+
+# macOS
+.DS_Store
+
+# Model weights and local tooling
+*.onnx
+.bob/
