@@ -36,6 +36,10 @@ from objectloom.contracts import (
     SupportAnchor,
 )
 from objectloom.creative_pipeline import run_creative
+from objectloom.evaluation.annotations import export_default_annotation_template
+from objectloom.evaluation.contracts import EvaluationRequest
+from objectloom.evaluation.engine import evaluate_run
+from objectloom.evaluation.human import export_default_review_template
 from objectloom.hybrid_pipeline import run_hybrid
 from objectloom.pipeline import run_fidelity
 
@@ -350,6 +354,52 @@ def build_parser() -> argparse.ArgumentParser:
     )
     hybrid.add_argument("--max-pixels", type=int, default=DEFAULT_MAX_PIXELS)
 
+    # Evaluate subcommand (M4)
+    eval_p = sub.add_parser(
+        "evaluate",
+        help="Multidimensional evaluation of Objectloom runs across geometry, color, texture and human review",
+    )
+    eval_p.add_argument(
+        "--reference", type=Path, default=None, help="Original product reference image"
+    )
+    eval_p.add_argument(
+        "--candidate-run",
+        type=Path,
+        default=None,
+        help="Path to candidate run directory (e.g. runs/...-fidelity, -creative, -hybrid)",
+    )
+    eval_p.add_argument(
+        "--candidate-image",
+        type=Path,
+        default=None,
+        help="Optional direct path to candidate image file",
+    )
+    eval_p.add_argument(
+        "--annotations",
+        type=Path,
+        default=None,
+        help="Optional path to annotations JSON file (masks and material patch boxes)",
+    )
+    eval_p.add_argument(
+        "--human-review",
+        type=Path,
+        default=None,
+        help="Optional path to human review JSON or CSV file",
+    )
+    eval_p.add_argument(
+        "--export-template",
+        choices=["annotations", "review", "all"],
+        default=None,
+        help="Print a blank JSON template for manual annotation or human review",
+    )
+    eval_p.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("runs"),
+        help="Base output directory (default: runs)",
+    )
+    eval_p.add_argument("--max-pixels", type=int, default=DEFAULT_MAX_PIXELS)
+
     return parser
 
 
@@ -562,6 +612,79 @@ def main(
         if h_res.cost and h_res.cost.get("estimated_usd") is not None:
             print(f"estimated_cost_usd: ${h_res.cost['estimated_usd']:.4f}")
         print("identity_review_status: not_reviewed")
+        return 0
+
+    if args.command == "evaluate":
+        if args.export_template:
+            import json
+
+            if args.export_template == "annotations":
+                print(json.dumps(export_default_annotation_template(), indent=2))
+            elif args.export_template == "review":
+                print(json.dumps(export_default_review_template(), indent=2))
+            elif args.export_template == "all":
+                print(
+                    json.dumps(
+                        {
+                            "annotations": export_default_annotation_template(),
+                            "human_review": export_default_review_template(),
+                        },
+                        indent=2,
+                    )
+                )
+            return 0
+
+        if not args.reference:
+            print(
+                "FAILED [usage_error]: evaluate subcommand requires --reference",
+                file=sys.stderr,
+            )
+            return 2
+
+        if not args.candidate_run and not args.candidate_image:
+            print(
+                "FAILED [usage_error]: evaluate subcommand requires --candidate-run or --candidate-image",
+                file=sys.stderr,
+            )
+            return 2
+
+        try:
+            e_req = EvaluationRequest(
+                reference=args.reference,
+                candidate_run=args.candidate_run,
+                candidate_image=args.candidate_image,
+                annotations=args.annotations,
+                human_review=args.human_review,
+                output_dir=args.output_dir,
+                max_pixels=args.max_pixels,
+            )
+            e_res = evaluate_run(e_req)
+        except ObjectloomError as exc:
+            print(f"FAILED [{exc.code}]: {exc}", file=sys.stderr)
+            return 1
+
+        print(f"evaluation_id: {e_res.evaluation_id}")
+        print(f"run_dir: {e_res.run_dir}")
+        print(f"report: {e_res.report_path}")
+        print(f"manifest: {e_res.manifest_path}")
+
+        # Summary print of key metrics
+        for m_name in (
+            "frame_iou",
+            "bbox_normalized_iou",
+            "relative_aspect_error",
+            "mean_delta_e00",
+            "mean_texture_gradient_error",
+        ):
+            if m_name in e_res.metrics:
+                m = e_res.metrics[m_name]
+                val_s = f"{m.value:.4f}" if isinstance(m.value, float) else str(m.value)
+                print(f"metric_{m_name}: {val_s}")
+
+        if e_res.human_review:
+            print(
+                f"unacceptable_identity_change: {e_res.human_review.unacceptable_identity_change}"
+            )
         return 0
 
     return 2
