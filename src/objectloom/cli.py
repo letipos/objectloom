@@ -26,12 +26,17 @@ from objectloom.contracts import (
     CreativeBrief,
     CreativeRequest,
     FidelityRequest,
+    HybridRequest,
+    InvalidInputError,
     MissingDependencyError,
     ObjectloomError,
     RunFailedError,
     Segmenter,
+    ShadowParameters,
+    SupportAnchor,
 )
 from objectloom.creative_pipeline import run_creative
+from objectloom.hybrid_pipeline import run_hybrid
 from objectloom.pipeline import run_fidelity
 
 _VISION_HINT = (
@@ -192,6 +197,159 @@ def build_parser() -> argparse.ArgumentParser:
     )
     creative.add_argument("--max-pixels", type=int, default=DEFAULT_MAX_PIXELS)
 
+    # Hybrid subcommand (M3)
+    hybrid = sub.add_parser(
+        "hybrid",
+        help="Combine generative scene creation with exact product pixel preservation and contact shadows",
+    )
+    hybrid.add_argument(
+        "--reference", type=Path, required=True, help="Original product reference image"
+    )
+    hybrid.add_argument(
+        "--background",
+        type=Path,
+        default=None,
+        help="Optional supplied background image (mutually exclusive with scene generation)",
+    )
+    hybrid.add_argument(
+        "--backend",
+        choices=["local", "cloud", "bfl"],
+        default=None,
+        help="Backend for scene generation ('local' or 'cloud')",
+    )
+    hybrid.add_argument(
+        "--scene-prompt",
+        type=str,
+        default=None,
+        help="Scene prompt describing an empty product photography environment",
+    )
+    hybrid.add_argument(
+        "--scene",
+        type=str,
+        default="",
+        help="Brief: scene setting description",
+    )
+    hybrid.add_argument(
+        "--surface",
+        type=str,
+        default="",
+        help="Brief: surface, pedestal or placement material",
+    )
+    hybrid.add_argument(
+        "--lighting",
+        type=str,
+        default="",
+        help="Brief: lighting direction and quality",
+    )
+    hybrid.add_argument(
+        "--composition",
+        type=str,
+        default="",
+        help="Brief: camera angle and composition",
+    )
+    hybrid.add_argument(
+        "--mood",
+        type=str,
+        default="",
+        help="Brief: visual mood and atmosphere",
+    )
+    hybrid.add_argument(
+        "--model",
+        type=str,
+        default=None,
+        help="Model checkpoint or API identifier for scene generation",
+    )
+    hybrid.add_argument(
+        "--quantization",
+        choices=["q8", "q4", "bf16"],
+        default=None,
+        help="Quantization for local scene generation",
+    )
+    hybrid.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Entropy seed for scene generation (default: 42)",
+    )
+    hybrid.add_argument(
+        "--steps",
+        type=int,
+        default=16,
+        help="Inference steps for scene generation (default: 16)",
+    )
+    hybrid.add_argument(
+        "--opaque-threshold",
+        type=int,
+        default=250,
+        help="alpha >= value becomes 255; 255 disables snapping (default: 250)",
+    )
+    hybrid.add_argument(
+        "--transparent-threshold",
+        type=int,
+        default=0,
+        help="alpha <= value becomes 0; 0 is a no-op (default: 0)",
+    )
+    hybrid.add_argument(
+        "--shadow-opacity",
+        type=float,
+        default=0.5,
+        help="Contact shadow opacity 0.0..1.0 (default: 0.5)",
+    )
+    hybrid.add_argument(
+        "--shadow-offset-x",
+        type=int,
+        default=0,
+        help="Contact shadow horizontal offset in pixels (default: 0)",
+    )
+    hybrid.add_argument(
+        "--shadow-offset-y",
+        type=int,
+        default=8,
+        help="Contact shadow vertical offset in pixels (default: 8)",
+    )
+    hybrid.add_argument(
+        "--shadow-spread",
+        type=float,
+        default=0.85,
+        help="Contact shadow spread multiplier (default: 0.85)",
+    )
+    hybrid.add_argument(
+        "--shadow-softness",
+        type=float,
+        default=24.0,
+        help="Contact shadow gaussian blur softness (default: 24.0)",
+    )
+    hybrid.add_argument(
+        "--no-shadow",
+        action="store_true",
+        help="Disable contact shadow synthesis completely",
+    )
+    hybrid.add_argument(
+        "--anchor-y",
+        type=int,
+        default=None,
+        help="Optional manual support anchor Y coordinate override",
+    )
+    hybrid.add_argument(
+        "--anchor-x",
+        type=int,
+        default=None,
+        help="Optional manual support anchor X coordinate override",
+    )
+    hybrid.add_argument(
+        "--anchor-width",
+        type=int,
+        default=None,
+        help="Optional manual support anchor contact width override",
+    )
+    hybrid.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("runs"),
+        help="Base output directory (default: runs)",
+    )
+    hybrid.add_argument("--max-pixels", type=int, default=DEFAULT_MAX_PIXELS)
+
     return parser
 
 
@@ -301,6 +459,108 @@ def main(
         print(f"effective_prompt: {c_res.effective_prompt}")
         if c_res.cost and c_res.cost.get("estimated_usd") is not None:
             print(f"estimated_cost_usd: ${c_res.cost['estimated_usd']:.4f}")
+        print("identity_review_status: not_reviewed")
+        return 0
+
+    if args.command == "hybrid":
+        try:
+            shadow_params = ShadowParameters(
+                enabled=not args.no_shadow,
+                opacity=args.shadow_opacity,
+                offset_x=args.shadow_offset_x,
+                offset_y=args.shadow_offset_y,
+                spread=args.shadow_spread,
+                softness=args.shadow_softness,
+            )
+
+            manual_anchor = None
+            anchor_inputs = [args.anchor_y, args.anchor_x, args.anchor_width]
+            if any(a is not None for a in anchor_inputs):
+                if not all(a is not None for a in anchor_inputs):
+                    raise InvalidInputError(
+                        "Incomplete manual support anchor override: "
+                        "--anchor-y, --anchor-x, and --anchor-width must all be specified together"
+                    )
+                manual_anchor = SupportAnchor(
+                    y=args.anchor_y,
+                    x=args.anchor_x,
+                    width=args.anchor_width,
+                    estimated_automatically=False,
+                )
+
+            scene_brief = None
+            if any(
+                [
+                    args.scene,
+                    args.surface,
+                    args.lighting,
+                    args.composition,
+                    args.mood,
+                ]
+            ):
+                scene_brief = CreativeBrief(
+                    scene=args.scene,
+                    surface=args.surface,
+                    lighting=args.lighting,
+                    composition=args.composition,
+                    mood=args.mood,
+                    raw_prompt=args.scene_prompt,
+                )
+
+            h_req = HybridRequest(
+                reference=args.reference,
+                output_dir=args.output_dir,
+                background=args.background,
+                scene_prompt=args.scene_prompt,
+                scene_brief=scene_brief,
+                backend=args.backend,
+                backend_model=args.model,
+                backend_quantization=args.quantization,
+                backend_seed=args.seed,
+                backend_steps=args.steps,
+                alpha_policy=AlphaPolicy(
+                    args.opaque_threshold, args.transparent_threshold
+                ),
+                shadow=shadow_params,
+                support_anchor=manual_anchor,
+                max_pixels=args.max_pixels,
+            )
+            h_res = run_hybrid(
+                h_req, segmenter=segmenter, creative_backend=creative_backend
+            )
+        except RunFailedError as exc:
+            print(f"FAILED [{exc.error_code}]: {exc}", file=sys.stderr)
+            if exc.error_code == MissingDependencyError.code:
+                print(_VISION_HINT, file=sys.stderr)
+            elif exc.error_code == AuthenticationError.code:
+                print(_AUTH_HINT, file=sys.stderr)
+            print(
+                f"run: {exc.run_id} (see manifest.json inside the run directory)",
+                file=sys.stderr,
+            )
+            return 1
+        except ObjectloomError as exc:
+            print(f"FAILED [{exc.code}]: {exc}", file=sys.stderr)
+            if exc.code == MissingDependencyError.code:
+                print(_VISION_HINT, file=sys.stderr)
+            elif exc.code == AuthenticationError.code:
+                print(_AUTH_HINT, file=sys.stderr)
+            return 1
+
+        pres = h_res.preservation
+        print(f"run_id: {h_res.run_id}")
+        print(f"run_dir: {h_res.run_dir}")
+        print(f"output: {h_res.output_path}")
+        if h_res.background_run_id:
+            print(f"background_run_id: {h_res.background_run_id}")
+        print(f"shadow_applied: {h_res.shadow_applied}")
+        print(f"opaque_pixels: {pres.opaque_pixels}")
+        print(f"opaque_rgb_mismatch_pixels: {pres.opaque_mismatch_pixels}")
+        print(f"opaque_max_channel_error: {pres.opaque_max_channel_error}")
+        print(f"transparent_rgb_mismatch_pixels: {pres.transparent_mismatch_pixels}")
+        print(f"transparent_max_channel_error: {pres.transparent_max_channel_error}")
+        if h_res.cost and h_res.cost.get("estimated_usd") is not None:
+            print(f"estimated_cost_usd: ${h_res.cost['estimated_usd']:.4f}")
         print("identity_review_status: not_reviewed")
         return 0
 

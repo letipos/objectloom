@@ -6,6 +6,7 @@ the error taxonomy live here. No heavy imports, no I/O.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -304,6 +305,177 @@ class CreativeResult:
     model: str
     seed: int
     steps: int
+    timings: Mapping[str, float]
+    cost: Mapping[str, Any] | None
+    manifest: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class ShadowParameters:
+    """Configurable parameters for deterministic contact shadow synthesis.
+
+    Heuristic contact shadow localized near the product base; not learned or
+    physically modeled full cast shadow simulation.
+    """
+
+    enabled: bool = True
+    opacity: float = 0.5
+    offset_x: int = 0
+    offset_y: int = 8
+    spread: float = 0.85
+    softness: float = 24.0
+    color: tuple[int, int, int] = (0, 0, 0)
+    blending_space: str = "linear_sRGB"
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise InvalidInputError("shadow enabled must be a boolean")
+        for name, val in [
+            ("opacity", self.opacity),
+            ("offset_x", self.offset_x),
+            ("offset_y", self.offset_y),
+            ("spread", self.spread),
+            ("softness", self.softness),
+        ]:
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                raise InvalidInputError(f"shadow {name} must be a numeric value")
+            if not math.isfinite(val):
+                raise InvalidInputError(f"shadow {name} must be finite (got {val})")
+
+        if not 0.0 <= self.opacity <= 1.0:
+            raise InvalidInputError("shadow opacity must be within 0.0..1.0")
+        if self.spread <= 0.0:
+            raise InvalidInputError("shadow spread must be strictly positive (> 0.0)")
+        if self.softness < 0.0:
+            raise InvalidInputError("shadow softness must be non-negative (>= 0.0)")
+        if self.blending_space != "linear_sRGB":
+            raise InvalidInputError(
+                f"unsupported shadow blending space: '{self.blending_space}'; only 'linear_sRGB' is supported"
+            )
+        if (
+            not isinstance(self.color, tuple)
+            or len(self.color) != 3
+            or not all(
+                isinstance(c, int) and not isinstance(c, bool) for c in self.color
+            )
+            or not all(0 <= c <= 255 for c in self.color)
+        ):
+            raise InvalidInputError(
+                "shadow color must be a 3-tuple of integers in 0..255"
+            )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "opacity": self.opacity,
+            "offset_x": self.offset_x,
+            "offset_y": self.offset_y,
+            "spread": self.spread,
+            "softness": self.softness,
+            "color": list(self.color),
+            "blending_space": self.blending_space,
+        }
+
+
+@dataclass(frozen=True)
+class SupportAnchor:
+    """Estimated or explicitly specified product contact baseline."""
+
+    y: int
+    x: int
+    width: int
+    estimated_automatically: bool = True
+
+    def __post_init__(self) -> None:
+        for name, val in [("y", self.y), ("x", self.x), ("width", self.width)]:
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                raise InvalidInputError(
+                    f"support anchor {name} must be a numeric value"
+                )
+            if not math.isfinite(val):
+                raise InvalidInputError(
+                    f"support anchor {name} must be finite (got {val})"
+                )
+        if self.y < 0 or self.x < 0:
+            raise InvalidInputError(
+                "support anchor coordinates (y, x) must be non-negative"
+            )
+        if self.width <= 0:
+            raise InvalidInputError(
+                "support anchor contact width must be strictly positive (> 0)"
+            )
+        object.__setattr__(self, "y", round(self.y))
+        object.__setattr__(self, "x", round(self.x))
+        object.__setattr__(self, "width", round(self.width))
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "y": self.y,
+            "x": self.x,
+            "width": self.width,
+            "estimated_automatically": self.estimated_automatically,
+        }
+
+
+@dataclass(frozen=True)
+class HybridRequest:
+    """Request for a Hybrid Mode run.
+
+    Combines product segmentation, optional empty scene generation,
+    deterministic contact shadow synthesis, and exact pixel-preserved composition.
+    """
+
+    reference: Path
+    output_dir: Path
+    background: Path | None = None
+    scene_prompt: str | None = None
+    scene_brief: CreativeBrief | None = None
+    backend: str | None = None
+    backend_model: str | None = None
+    backend_quantization: str | None = None
+    backend_seed: int = 42
+    backend_steps: int = 16
+    alpha_policy: AlphaPolicy = field(default_factory=AlphaPolicy)
+    shadow: ShadowParameters = field(default_factory=ShadowParameters)
+    support_anchor: SupportAnchor | None = None
+    max_pixels: int = DEFAULT_MAX_PIXELS
+
+    def __post_init__(self) -> None:
+        has_supplied_bg = self.background is not None
+        has_gen_prompt = (
+            self.scene_prompt is not None and bool(self.scene_prompt.strip())
+        ) or (self.scene_brief is not None)
+
+        if has_supplied_bg and has_gen_prompt:
+            raise InvalidInputError(
+                "HybridRequest cannot specify both a supplied background and a scene generation prompt/brief"
+            )
+        if not has_supplied_bg and not has_gen_prompt:
+            raise InvalidInputError(
+                "HybridRequest must specify exactly one background source: "
+                "either a supplied background image or a scene generation prompt/brief"
+            )
+        if has_gen_prompt and not self.backend:
+            object.__setattr__(self, "backend", "cloud")
+        if self.backend_seed < 0:
+            raise InvalidInputError("backend_seed must be non-negative")
+        if self.backend_steps < 1 or self.backend_steps > 100:
+            raise InvalidInputError("backend_steps must be between 1 and 100")
+
+
+@dataclass(frozen=True)
+class HybridResult:
+    """Result of a successfully verified Hybrid Mode execution."""
+
+    run_id: str
+    run_dir: Path
+    status: str
+    manifest_path: Path
+    output_path: Path
+    background_run_id: str | None
+    preservation: PreservationReport
+    support_anchor: SupportAnchor
+    shadow_applied: bool
     timings: Mapping[str, float]
     cost: Mapping[str, Any] | None
     manifest: Mapping[str, Any]
