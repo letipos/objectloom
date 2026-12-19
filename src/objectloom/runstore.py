@@ -36,7 +36,9 @@ def make_run_id(now: datetime, label: str = "fidelity") -> str:
     return f"{now:%Y%m%dT%H%M%S%fZ}-{uuid.uuid4().hex[:8]}-{label}"
 
 
-def create_run_dir(base: Path, now: datetime | None = None) -> tuple[str, Path]:
+def create_run_dir(
+    base: Path, now: datetime | None = None, label: str = "fidelity"
+) -> tuple[str, Path]:
     """Create ``base/<run_id>`` with ``exist_ok=False``; never reuse a directory."""
     base = Path(base)
     try:
@@ -44,7 +46,7 @@ def create_run_dir(base: Path, now: datetime | None = None) -> tuple[str, Path]:
     except OSError:
         raise RunStoreError("output directory cannot be created") from None
     for _ in range(_MAX_DIR_ATTEMPTS):
-        run_id = make_run_id(now or utc_now())
+        run_id = make_run_id(now or utc_now(), label=label)
         run_dir = base / run_id
         try:
             run_dir.mkdir(exist_ok=False)

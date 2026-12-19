@@ -39,3 +39,6 @@ local = [
 vision = [
     "rembg[cpu]==2.0.94",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

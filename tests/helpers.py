@@ -7,7 +7,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from objectloom.contracts import SegmentationOutput
+from objectloom.backends.base import BackendExecutionResult
+from objectloom.contracts import (
+    BackendCapabilities,
+    CreativeRequest,
+    SegmentationOutput,
+)
 
 H, W = 48, 64
 
@@ -64,4 +69,67 @@ class StubSegmenter:
             init_seconds=self.init_seconds,
             inference_seconds=self.inference_seconds,
             warnings=self.warnings,
+        )
+
+
+class StubCreativeBackend:
+    """Injected creative backend returning a synthetic image; records generation calls."""
+
+    def __init__(
+        self,
+        image: Image.Image | None = None,
+        *,
+        model_name: str = "stub-model",
+        init_seconds: float = 0.1,
+        inference_seconds: float = 0.3,
+        cost: dict[str, object] | None = None,
+    ) -> None:
+        self.image = (
+            image if image is not None else Image.fromarray(noise_rgb(42, (64, 64)))
+        )
+        self.model_name = model_name
+        self.init_seconds = init_seconds
+        self.inference_seconds = inference_seconds
+        self.cost = cost or {
+            "status": "measured",
+            "reported_credits": 0.0,
+            "estimated_usd": 0.0,
+            "currency": "USD",
+        }
+        self.seen_requests: list[CreativeRequest] = []
+        self.seen_prompts: list[str] = []
+
+    def get_capabilities(self) -> BackendCapabilities:
+        return BackendCapabilities(
+            backend_name="stub",
+            supported_models=(self.model_name,),
+            supports_text_to_image=True,
+            supports_reference_edit=True,
+            max_reference_images=10,
+            default_model=self.model_name,
+            default_steps=16,
+            default_dimensions=(64, 64),
+            requires_dimensions_multiple_of=16,
+        )
+
+    def generate(
+        self,
+        request: CreativeRequest,
+        effective_prompt: str,
+        run_dir: Path,
+    ) -> BackendExecutionResult:
+        self.seen_requests.append(request)
+        self.seen_prompts.append(effective_prompt)
+        if self.image.size == (request.width, request.height):
+            out_img = self.image.copy()
+        else:
+            out_img = self.image.copy().resize((request.width, request.height))
+        return BackendExecutionResult(
+            image=out_img,
+            model_name=self.model_name,
+            init_seconds=self.init_seconds,
+            inference_seconds=self.inference_seconds,
+            cost=self.cost,
+            metadata={"backend": "stub", "seed": request.seed},
+            warnings=(),
         )

@@ -26,6 +26,17 @@ class ObjectloomError(Exception):
 
     code = "objectloom_error"
 
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        request_id: str | None = None,
+        cost: Mapping[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.request_id = request_id
+        self.cost = cost
+
 
 class InvalidInputError(ObjectloomError):
     code = "invalid_input"
@@ -52,6 +63,30 @@ class SegmentationError(ObjectloomError):
 
 class PreservationError(ObjectloomError):
     code = "preservation_failed"
+
+
+class UnsupportedParameterError(ObjectloomError):
+    code = "unsupported_parameter"
+
+
+class AuthenticationError(ObjectloomError):
+    code = "authentication_failed"
+
+
+class BackendError(ObjectloomError):
+    code = "backend_error"
+
+
+class CloudBackendError(BackendError):
+    code = "cloud_backend_error"
+
+
+class LocalBackendError(BackendError):
+    code = "local_backend_error"
+
+
+class ObjectloomTimeoutError(ObjectloomError):
+    code = "timeout_error"
 
 
 class RunFailedError(ObjectloomError):
@@ -168,4 +203,107 @@ class FidelityResult:
     manifest_path: Path
     output_path: Path
     preservation: PreservationReport
+    manifest: Mapping[str, Any]
+
+
+DEFAULT_CREATIVE_MODEL_LOCAL = "mflux-community/flux-3-image-klein-mflux-q8"
+DEFAULT_CREATIVE_MODEL_CLOUD = "flux-3-image-klein"
+
+
+@dataclass(frozen=True)
+class CreativeBrief:
+    """Scene-focused creative brief components compiled into a deterministic prompt.
+
+    Product identity constraints are kept separate from scene instructions;
+    this contract does not automatically generate detailed descriptions of
+    the product's physical appearance.
+    """
+
+    scene: str = ""
+    surface: str = ""
+    lighting: str = ""
+    composition: str = ""
+    mood: str = ""
+    raw_prompt: str | None = None
+
+    def compile_prompt(self) -> str:
+        """Compile brief components into a deterministic scene-focused prompt."""
+        if self.raw_prompt is not None and self.raw_prompt.strip():
+            return self.raw_prompt.strip()
+        parts: list[str] = []
+        for name in ("scene", "surface", "lighting", "composition", "mood"):
+            val = getattr(self, name, "").strip()
+            if val:
+                if not val.endswith((".", ",", ";", ":", "!")):
+                    val = val + "."
+                parts.append(val)
+        if not parts:
+            raise InvalidInputError(
+                "CreativeBrief must specify at least one scene component or a raw prompt"
+            )
+        return " ".join(parts)
+
+
+@dataclass(frozen=True)
+class BackendCapabilities:
+    """Verified operational capabilities of a creative inference backend."""
+
+    backend_name: str
+    supported_models: tuple[str, ...]
+    supports_text_to_image: bool = True
+    supports_reference_edit: bool = False
+    max_reference_images: int = 0
+    supported_quantizations: tuple[str, ...] = ()
+    default_model: str = ""
+    default_steps: int = 16
+    default_dimensions: tuple[int, int] = (1024, 1024)
+    requires_dimensions_multiple_of: int = 16
+
+
+@dataclass(frozen=True)
+class CreativeRequest:
+    """Input request for a creative generation run."""
+
+    backend: str
+    output_dir: Path
+    brief: CreativeBrief
+    reference: Path | None = None
+    references: tuple[Path, ...] = ()
+    model: str | None = None
+    quantization: str | None = None
+    seed: int = 42
+    steps: int = 16
+    width: int = 1024
+    height: int = 1024
+    max_pixels: int = DEFAULT_MAX_PIXELS
+
+    def __post_init__(self) -> None:
+        if self.reference is not None and not self.references:
+            object.__setattr__(self, "references", (Path(self.reference),))
+        elif self.references and self.reference is None:
+            object.__setattr__(self, "reference", self.references[0])
+        if self.seed < 0:
+            raise InvalidInputError("seed must be non-negative")
+        if self.steps < 1 or self.steps > 100:
+            raise InvalidInputError("steps must be between 1 and 100")
+        if self.width < 16 or self.height < 16:
+            raise InvalidInputError("width and height must be at least 16 pixels")
+
+
+@dataclass(frozen=True)
+class CreativeResult:
+    """Result of a successfully executed creative generation run."""
+
+    run_id: str
+    run_dir: Path
+    status: str
+    manifest_path: Path
+    output_path: Path
+    effective_prompt: str
+    backend: str
+    model: str
+    seed: int
+    steps: int
+    timings: Mapping[str, float]
+    cost: Mapping[str, Any] | None
     manifest: Mapping[str, Any]
