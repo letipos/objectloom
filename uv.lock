@@ -1967,6 +1967,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
+    { name = "numpy" },
     { name = "pillow" },
     { name = "python-dotenv" },
 ]
@@ -1993,6 +1994,7 @@ vision = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "numpy", specifier = ">=2.5.5" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
 ]
@@ -2010,7 +2012,7 @@ lab = [
     { name = "pandas", specifier = ">=3.1.2" },
 ]
 local = [{ name = "mflux", specifier = "==0.24.0" }]
-vision = [{ name = "rembg", extras = ["cpu"], specifier = ">=2.0.94" }]
+vision = [{ name = "rembg", extras = ["cpu"], specifier = "==2.0.94" }]
 
 [[package]]
 name = "onnxruntime"

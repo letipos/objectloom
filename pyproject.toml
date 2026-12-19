@@ -1,7 +1,7 @@
 [project]
 name = "objectloom"
 version = "0.1.0"
-description = "Add your description here"
+description = "Objectloom: identity-preserving visual engineering. Fidelity Mode replaces product-photo backgrounds while preserving opaque pixels exactly."
 readme = "README.md"
 authors = [
     { name = "Leonard Posner", email = "25033722+letipos@users.noreply.github.com" }
@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.29.0",
+    "numpy>=2.5.5",
     "pillow>=13.0.0",
     "python-dotenv>=1.2.4",
 ]
@@ -36,5 +37,5 @@ local = [
     "mflux==0.24.0",
 ]
 vision = [
-    "rembg[cpu]>=2.0.94",
+    "rembg[cpu]==2.0.94",
 ]
