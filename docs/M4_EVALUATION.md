@@ -14,7 +14,7 @@ Frühere vorläufige Teekannen-Auswertungen waren methodisch fehlerhaft und wurd
 - Frühere angebliche menschliche Bewertungen stammten nicht von menschlichen Gutachtern, sondern waren vorübergehend agentengenerierte Beobachtungen.
 - Der Bounding-Box IoU von $1.0000$ bei Fidelity und Hybrid beruht auf der Wiederverwendung derselben Segmentierungsmaske für Referenz und Kandidat und stellt eine **interne Konsistenz-Kontrolle** dar, **keine** unabhängige Messung der Geometrietreue. Sie darf nicht als Rangfolgenkriterium gegenüber generativen Modi verwendet werden.
 
-In der gehärteten M4-Engine sind alle Annotationen strikt an Bild-Hashes und Dimensionen gebunden (`EvaluationAnnotation`), unbegutachtete Bewertungen werden strikt als `NOT REVIEWED` geführt (`unacceptable_identity_change: null`), und Bildüberlagerungen (`diagnostic_overlay_*.png`) dokumentieren die exakten ROI-Begrenzungen.
+Die Engine prüft vorhandene Hash- und Dimensionsbindungen (`EvaluationAnnotation`). Historische Bindungen können unvollständig sein. Unbegutachtete Bewertungen werden als `NOT REVIEWED` geführt (`unacceptable_identity_change: null`), und Bildüberlagerungen (`diagnostic_overlay_*.png`) dokumentieren die exakten ROI-Begrenzungen.
 
 ---
 
@@ -61,16 +61,22 @@ Erfassung der 1–5 Rubrik für:
 
 Die Ergebnisse wurden direkt aus den atomaren Evaluierungs-Manifesten generiert (Referenz: `data/references/my-cup.jpg`, SHA-256: `14e60988...`):
 
-| Inferenz-Lauf & Modus | Verifizierte Invariante | Opaque RGB Mismatches | Frame IoU (Status) | Bbox Iso IoU | Rel. Aspect Error | $\Delta E_{00}$ Glaze (Draft) | $\Delta E_{00}$ Coral (Draft) | Mean Texture Error (Draft) | Human Review |
+| Inferenz-Lauf & Modus | Verifizierte Invariante | Opaque RGB Mismatches | Frame IoU (Status) | Bbox Iso IoU | Rel. Aspect Error | $\Delta E_{00}$ Türkis | $\Delta E_{00}$ Koralle | Mean Texture Error | Human Review |
 |---|---|---|---|---|---|---|---|---|---|
 | **M1 Fidelity** (`7f082071`) | **1.0 (Erfüllt)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
-| **M2 Creative Local Q8** (`b738b699`) | `null` (N/A) | — | `null` (`differing_viewpoint`) | `null` | `null` | 1.8398 | 16.8315 | 1.1145 | `NOT REVIEWED` |
-| **M2 Creative BFL Cloud** (`c42d0ae8`) | `null` (N/A) | — | `null` (`differing_viewpoint`) | `null` | `null` | 4.8874 | 17.3130 | 0.5201 | `NOT REVIEWED` |
+| **M2 Creative Local Q8** (`b738b699`) | `null` (N/A) | — | `null` (`differing_viewpoint`) | `null` | `null` | 16.7555 | 5.6289 | 1.1145 | `NOT REVIEWED` |
+| **M2 Creative BFL Cloud** (`c42d0ae8`) | `null` (N/A) | — | `null` (`differing_viewpoint`) | `null` | `null` | 5.5709 | 20.4774 | 0.5201 | `NOT REVIEWED` |
 | **M3 Hybrid A** (`3d5b4273`) | **1.0 (Erfüllt)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
 | **M3 Hybrid C1** (`935f3c4d`) | **1.0 (Erfüllt)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
 | **M3 Hybrid C2** (`5f79b60e`) | **1.0 (Erfüllt)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
 
 ---
+
+### Reproduktion und historische Bindungen
+
+Die sechs finalen Evaluierungen (`bfcad43f`, `70424d8d`, `834e2236`, `32e203c6`, `e55e681a`, `29d30e1b`) wurden aus den gespeicherten Bildern erneut berechnet. Für die Farbspalten gelten `delta_e00_turquoise` und `delta_e00_coral`. Die Creative-Patches sind Entwürfe. Der Fixansicht-Datensatz enthält freigegebene Patches, Referenz-Hash und Bildgrößen, aber keinen Kandidaten-Hash in der Annotation. Der Kandidaten-Hash der Evaluierung ist separat gespeichert. Sieben ältere Manifeste derselben Schemaversion enthalten keine explizite Review-Provenienz und keine diagnostischen Overlays.
+
+Bei den vier Kompositen beschreibt der gespeicherte Metriktext die Schwelle als `alpha >= 250`. Die aktuelle Verifikation prüft die effektive Maske mit `alpha == 255`. Bei der verwendeten Alpha-Policy wird Roh-Alpha ab 250 auf 255 gesetzt. Die vier Wiederholungen ergaben jeweils 461.525 opake Pixel mit null RGB-Abweichungen.
 
 ## 4. CLI Schnittstelle
 
@@ -85,7 +91,7 @@ python -m objectloom.cli evaluate \
 
 ### Export von leeren Review-Templates
 ```bash
-python -m objectloom.cli evaluate --export-template review_template.json
+python -m objectloom.cli evaluate --export-template review
 ```
 
 ---

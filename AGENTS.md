@@ -17,36 +17,23 @@ Objectloom is built as a modular monolith in Python 3.13 (`src/objectloom/`).
 
 ```
 src/objectloom/
-├── cli.py                  # Single entrypoint CLI (fidelity, creative, hybrid, evaluate)
-├── contracts.py            # Core engine contracts & error taxonomy
-├── imaging.py              # Pixel-level compositing, normalization & hashing
-├── pipeline.py             # M1 Fidelity Engine pipeline
-├── runstore.py             # Atomic manifest & artifact persistence
-├── segmentation.py         # Alpha extraction (rembg / manual / cached)
-├── shadow.py               # Contact shadow modeling & blending
-├── creative/               # M2 Generative Pipeline
-│   ├── bfl.py              # Black Forest Labs (BFL) Cloud API adapter
-│   ├── contracts.py        # CreativeBrief, CreativeRequest, CreativeResult
-│   ├── mflux.py            # Local Apple Silicon MFLUX 0.24.0 adapter
-│   └── pipeline.py         # Creative inference orchestration
-├── hybrid/                 # M3 Dual-Inference Composite Pipeline
-│   ├── compositing.py      # Layered blending & foreground insertion
-│   ├── contracts.py        # HybridBrief, HybridRequest, HybridResult
-│   └── pipeline.py         # Generation + segmentation + compositing workflow
-└── evaluation/             # M4 Provenance-Aware Evaluation Engine
-    ├── annotations.py      # Bounded polygon masks & color/texture patch loader
-    ├── color.py            # Foreground-filtered CIEDE2000 ΔE₀₀ color metric
-    ├── contracts.py        # EvaluationConfig, EvaluationResult, Annotations, Review
-    ├── controls.py         # Invariant & shared-mask sanity checks
-    ├── engine.py           # Evaluation pipeline & diagnostic overlay generator
-    ├── geometry.py         # Isotropic/anisotropic mask IoU & aspect error
-    ├── human.py            # Blank-template human review ingest & status tracker
-    └── texture.py          # Foreground-filtered gradient RMS texture proxy
+├── cli.py                  # fidelity, creative, hybrid, evaluate
+├── contracts.py            # Engine requests, results and errors
+├── pipeline.py             # Fidelity orchestration
+├── creative_pipeline.py    # Creative orchestration
+├── hybrid_pipeline.py      # Scene generation and exact composition
+├── backends/               # base, bfl and mflux
+├── imaging.py, compose.py  # Normalization, background fit, alpha composition
+├── studio/                 # Read-only M5.1 local FastAPI adapter
+├── segmentation.py         # Cached BiRefNet via CPU rembg
+├── shadow.py, verify.py    # Contact shadows and post-save pixel verification
+├── runstore.py             # Exclusive artifacts and atomic manifests
+└── evaluation/             # Contracts, annotations, metrics, review and evaluator
 ```
 
 ### Modes Overview:
-1. **Fidelity Mode (`fidelity`)**: Deterministic pixel-preserving background replacement and contact shadow synthesis.
-2. **Creative Mode (`creative`)**: Generative text-to-image and reference-guided diffusion using official BFL Cloud API or local MFLUX Q4/Q8 models.
+1. **Fidelity Mode (`fidelity`)**: Deterministic pixel-preserving background replacement.
+2. **Creative Mode (`creative`)**: Generative text-to-image and reference-guided diffusion using official BFL Cloud API or local MFLUX Q4/Q8/BF16 models.
 3. **Hybrid Mode (`hybrid`)**: Combines generative scene generation with automated product cutout segmentation and exact opaque pixel insertion.
 4. **Evaluation Engine (`evaluate`)**: Rigorous, provenance-aware benchmark assessing color drift ($\Delta E_{00}$), texture degradation (gradient RMS), geometry deformation (IoU), and human identity acceptance.
 
@@ -63,14 +50,14 @@ src/objectloom/
 ### Essential Offline Commands
 ```bash
 # Sync environment
-uv sync
+uv sync --locked --inexact --group dev
 
-# Run complete test suite (232+ tests, runs offline in < 2s)
-uv run pytest
+# Run complete test suite (232 M1–M4 tests, offline)
+uv run --locked --no-sync pytest
 
 # Lint and format checks
-uv run ruff check src tests
-uv run ruff format --check src tests
+uv run --locked --no-sync ruff check src tests
+uv run --locked --no-sync ruff format --check src tests
 
 # Lockfile verification
 uv lock --check
@@ -79,28 +66,28 @@ uv lock --check
 ### CLI Invocations
 ```bash
 # Fidelity Run
-uv run python -m objectloom.cli fidelity \
+uv run --locked --no-sync python -m objectloom.cli fidelity \
   --reference data/references/my-cup.jpg \
-  --background-color "#F5F5F0" \
+  --background PATH_TO_BACKGROUND \
   --output-dir runs
 
-# Creative Run (Mocked / Offline)
-uv run python -m objectloom.cli creative \
+# Creative Run (real local inference, requires cached weights)
+uv run --locked --no-sync python -m objectloom.cli creative \
   --reference data/references/my-cup.jpg \
   --backend local \
   --prompt "Minimalist studio podium" \
   --output-dir runs
 
 # Hybrid Run
-uv run python -m objectloom.cli hybrid \
+uv run --locked --no-sync python -m objectloom.cli hybrid \
   --reference data/references/my-cup.jpg \
   --backend local \
-  --prompt "Marble countertop with morning sun" \
+  --scene-prompt "Marble countertop with morning sun" \
   --output-dir runs
 
 # Evaluation Run
-uv run python -m objectloom.cli evaluate \
-  --candidate runs/<run_id>/output.png \
+uv run --locked --no-sync python -m objectloom.cli evaluate \
+  --candidate-run "runs/RUN_ID" \
   --reference data/references/my-cup.jpg \
   --annotations data/annotations/teapot_fixed_viewpoint.json \
   --output-dir runs
@@ -112,10 +99,10 @@ uv run python -m objectloom.cli evaluate \
 
 When inspecting, generating, or benchmarking evaluation runs:
 1. **Opaque RGB Invariant**: Exact pixel equality is tested against effective foreground mask with $\alpha == 255$.
-2. **Annotation Provenance**: All annotations bind strictly to candidate image dimensions and SHA-256 digests (`reference_sha256`, `candidate_sha256`). Mismatched hashes invalidate the metrics.
+2. **Annotation Provenance**: The evaluator validates supplied digests and dimensions. Historical bindings can be partial. Distinguish metric provenance from candidate identity.
 3. **Mask Control Status**:
    - `shared_mask_control`: Candidate mask derived directly from engine composite mask (not an independent geometry measurement).
-   - `approved`: Independent, human-verified ground-truth mask.
+   - `approved`: Annotation approval recorded in the source. Inspect how the mask was derived.
    - `draft` / `not comparable`: Unverified or viewpoint-incompatible annotations.
 4. **Review Status**:
    - Draft reviews (`unacceptable_identity_change: null`) are explicitly reported as `NOT REVIEWED`.
@@ -127,8 +114,9 @@ When inspecting, generating, or benchmarking evaluation runs:
 ## 5. Security & Artifact Constraints
 
 1. **Credentials**: Never log, store, or commit API keys (`BFL_API_KEY`). Use environment variables or secure credential loaders.
-2. **Offline Baseline**: Automated tests and CI pipelines must **NEVER** trigger paid cloud API calls or automatic model downloads. Use mocked backends.
-3. **Git Hygiene**:
+2. **Studio**: Serve only allowlisted images from the local run root. Keep provider clients, raw manifests, logs, credentials and model loading out of the web process. See README for the locked Studio install and localhost launch.
+3. **Offline Baseline**: Automated tests and CI pipelines must **NEVER** trigger paid cloud API calls or automatic model downloads. Use mocked backends.
+4. **Git Hygiene**:
    - Do **NOT** commit runs (`runs/`), review archives (`docs/*.tar.gz`), private product assets, or untracked notebooks.
    - Commit only source code, unit/integration tests, documentation, and approved reference metadata in `data/`.
 
@@ -140,6 +128,6 @@ When inspecting, generating, or benchmarking evaluation runs:
 - **M2 (Creative Mode)**: Accepted & verified.
 - **M3 (Hybrid Mode)**: Accepted & verified.
 - **M4 (Evaluation Engine)**: Accepted & verified.
-- **M5 (Objectloom Studio)**: **Next Milestone.**
+- **M5 (Objectloom Studio)**: **M5.1 read-only vertical slice.**
   - **Objective**: Build an interactive studio interface (web/local UI) on top of the established engine.
   - **Constraint**: **Do not rewrite, break, or mutate existing M1–M4 engine contracts or CLI interfaces.** Consume the engine via typed Python contracts or CLI invocations.

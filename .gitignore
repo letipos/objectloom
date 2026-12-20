@@ -28,3 +28,7 @@ __pycache__/
 # Model weights and local tooling
 *.onnx
 .bob/
+
+# Local Studio build products
+node_modules/
+/studio/web/dist/

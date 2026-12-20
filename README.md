@@ -3,8 +3,29 @@
 Objectloom is an independent, personal research project on identity-preserving visual engineering for product
 photography. It is not affiliated with Black Forest Labs or any other vendor.
 
-The repository currently contains one engine feature, **Fidelity Mode (M1)**, plus the research notebooks that led to it.
-Creative Mode, Hybrid Mode, cloud adapters and a UI do not exist yet.
+**Same object. Infinite contexts.**
+
+Objectloom includes [Fidelity](docs/M1_FIDELITY.md) for exact opaque-pixel composition, [Creative](docs/M2_CREATIVE.md) for local or cloud generation, and [Hybrid](docs/M3_HYBRID.md) for deterministic product placement and contact shadows. The [evaluation engine](docs/M4_EVALUATION.md) records preservation, exploratory measurements and human assessments separately. Objectloom Studio browses the local run archive.
+
+## Local Studio
+
+From the repository root, install the locked application packages and build the interface once:
+
+```bash
+uv sync --locked --inexact --group studio --group dev
+npm --prefix studio/web ci
+npm --prefix studio/web run build
+```
+
+Launch the read-only app from the repository root:
+
+```bash
+uv run --locked --no-sync uvicorn objectloom.studio.api:app --host 127.0.0.1 --port 8765
+```
+
+Open [local Studio](http://127.0.0.1:8765). The built UI and API share this origin. Studio reads existing top-level run directories under `runs/`. For a separate local archive set `OBJECTLOOM_RUNS` before launch. The main workspaces inspect recorded outputs, compare images, browse history and read evaluation evidence. Generation, uploads and review editing are deferred.
+
+For frontend development run `npm --prefix studio/web run dev` alongside the API. Regenerate the API types after schema changes with `npm --prefix studio/web run api:types`. Run the original tests with `uv run --locked --no-sync pytest tests` and the Studio adapter tests with `uv run --locked --no-sync pytest studio/tests`.
 
 ## Fidelity Mode
 
@@ -50,7 +71,7 @@ Segmentation needs two things that Objectloom never does for you:
 
 Details, design decisions and measured results: [`docs/M1_FIDELITY.md`](docs/M1_FIDELITY.md).
 
-## Limitations
+## Fidelity limitations
 
 - Pixel preservation is not evidence of a correct segmentation or of product identity. A wrong mask preserves the wrong
   pixels perfectly. No visual identity validation has been performed.
