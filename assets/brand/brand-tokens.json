@@ -1,0 +1,21 @@
+{
+  "name": "Objectloom",
+  "claim": "Same object. Infinite contexts.",
+  "mark": "The Field",
+  "colors": {
+    "ink": "#0E1116",
+    "paper": "#F6F3EB",
+    "sage": "#A3B18A",
+    "forest": "#2F3B33",
+    "clay": "#C9B39C",
+    "mist": "#A9BCC8",
+    "field_light": "#D9E1BC",
+    "field_dark": "#526744"
+  },
+  "typography": {
+    "family": "Inter",
+    "wordmark": "Inter Display SemiBold",
+    "claim": "Inter Regular"
+  },
+  "version": "1.0.0-draft"
+}

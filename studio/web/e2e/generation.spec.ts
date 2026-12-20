@@ -16,7 +16,40 @@ const BACKGROUND_PNG = Buffer.from(
   "base64",
 );
 
+async function waitForDecodedImages(page: Page) {
+  await page.waitForFunction(
+    () => document.querySelectorAll(".photo-loading").length === 0,
+  );
+  await page.evaluate(async () => {
+    const visible = Array.from(document.images).filter((img) => {
+      const rect = img.getBoundingClientRect();
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.bottom > 0 &&
+        rect.right > 0 &&
+        rect.top < window.innerHeight &&
+        rect.left < window.innerWidth
+      );
+    });
+    await Promise.all(
+      visible.map(async (img) => {
+        if (!img.complete) {
+          await new Promise<void>((resolve) => {
+            img.addEventListener("load", () => resolve(), { once: true });
+            img.addEventListener("error", () => resolve(), { once: true });
+          });
+        }
+        if (typeof img.decode === "function") {
+          await img.decode().catch(() => undefined);
+        }
+      }),
+    );
+  });
+}
+
 async function shot(page: Page, name: string) {
+  await waitForDecodedImages(page);
   await page.screenshot({ path: join(screenshots, name) });
 }
 

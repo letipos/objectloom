@@ -8,6 +8,8 @@ provider clients.
 
 from __future__ import annotations
 
+import os
+
 from objectloom.backends.mflux import MFLUXLocalBackend
 from objectloom.contracts import (
     DEFAULT_CREATIVE_MODEL_CLOUD,
@@ -15,7 +17,7 @@ from objectloom.contracts import (
     ShadowParameters,
 )
 
-from .models import BackendCapabilityInfo, Capabilities
+from .models import BackendCapabilityInfo, Capabilities, CloudPricing
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_IMAGE_PIXELS = 12_000_000
@@ -25,8 +27,47 @@ MIN_DIMENSION = 16
 MAX_DIMENSION = 4096
 UPLOAD_MEDIA_TYPES = ["image/png", "image/jpeg", "image/webp"]
 
+# Verified engine standard pricing (objectloom.backends.bfl): 0.9 BFL credits
+# at USD 0.01 per credit = USD 0.009 per generated image. The provider-reported
+# actual credits/USD are recorded after submission by the BFL adapter.
+CLOUD_OPT_IN_ENV = "OBJECTLOOM_STUDIO_ALLOW_CLOUD"
+CLOUD_PROVIDER = "bfl"
+CLOUD_ESTIMATED_CREDITS_PER_IMAGE = 0.9
+CLOUD_ESTIMATED_USD_PER_IMAGE = 0.009
+CLOUD_CREDENTIAL_ENV = "BFL_API_KEY"
+CLOUD_PRICING_BASIS = (
+    "Engine standard estimate for one BFL FLUX 3 Image Klein image: "
+    "0.9 credits at USD 0.01 per credit (USD 0.009). The actual "
+    "provider-reported credits and USD cost are recorded after submission."
+)
+CLOUD_REFERENCE_DISCLOSURE = (
+    "Creative cloud reference editing transmits the selected reference image(s) "
+    "to Black Forest Labs (BFL). Hybrid generated-scene execution sends only the "
+    "text scene prompt to BFL; the product reference is processed locally."
+)
 
-def studio_capabilities() -> Capabilities:
+
+def cloud_opt_in_enabled() -> bool:
+    value = os.environ.get(CLOUD_OPT_IN_ENV, "").strip().lower()
+    return value in {"1", "true"}
+
+
+def cloud_credential_available() -> bool:
+    return bool(os.environ.get(CLOUD_CREDENTIAL_ENV, "").strip())
+
+
+def cloud_pricing() -> CloudPricing:
+    return CloudPricing(
+        provider=CLOUD_PROVIDER,
+        model=DEFAULT_CREATIVE_MODEL_CLOUD,
+        estimated_credits_per_image=CLOUD_ESTIMATED_CREDITS_PER_IMAGE,
+        estimated_usd_per_image=CLOUD_ESTIMATED_USD_PER_IMAGE,
+        currency="USD",
+        basis=CLOUD_PRICING_BASIS,
+    )
+
+
+def studio_capabilities(allow_cloud: bool | None = None) -> Capabilities:
     local = MFLUXLocalBackend().get_capabilities()
     local_info = BackendCapabilityInfo(
         id="local",
@@ -45,11 +86,26 @@ def studio_capabilities() -> Capabilities:
         default_dimensions=list(local.default_dimensions),
         requires_dimensions_multiple_of=local.requires_dimensions_multiple_of,
     )
+    opt_in = cloud_opt_in_enabled() if allow_cloud is None else allow_cloud
+    credential_ready = cloud_credential_available()
+    cloud_enabled = bool(opt_in and credential_ready)
+    if not opt_in:
+        cloud_reason: str | None = (
+            "Cloud inference is disabled by default. Set "
+            f"{CLOUD_OPT_IN_ENV}=1 on the local Studio server to opt in."
+        )
+    elif not credential_ready:
+        cloud_reason = (
+            "Cloud execution is enabled but BFL_API_KEY is not configured in "
+            "the Studio server environment."
+        )
+    else:
+        cloud_reason = None
     cloud_info = BackendCapabilityInfo(
         id="cloud",
         label="BFL Cloud",
-        enabled=False,
-        reason="Cloud inference is disabled in this local Studio build.",
+        enabled=cloud_enabled,
+        reason=cloud_reason,
         supported_models=[DEFAULT_CREATIVE_MODEL_CLOUD],
         supports_text_to_image=True,
         supports_reference_edit=True,
@@ -62,6 +118,8 @@ def studio_capabilities() -> Capabilities:
         default_steps=16,
         default_dimensions=[1024, 1024],
         requires_dimensions_multiple_of=16,
+        pricing=cloud_pricing(),
+        disclosure=CLOUD_REFERENCE_DISCLOSURE,
     )
     shadow = ShadowParameters()
     alpha = AlphaPolicy()

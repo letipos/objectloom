@@ -37,6 +37,12 @@ class Run(BaseModel):
     composition_backend: str | None = None
     scene_backend: str | None = None
     background_origin_run_id: str | None = None
+    provider_request_id: str | None = None
+    cost_status: str | None = None
+    provider_credits: float | None = None
+    cost_usd: float | None = None
+    opaque_coverage_of_image: float | None = None
+    opaque_coverage_of_nontransparent_mask: float | None = None
     artifacts: list[Artifact] = Field(default_factory=list)
 
 
@@ -92,6 +98,15 @@ class UploadInfo(BaseModel):
     media_type: str
 
 
+class CloudPricing(BaseModel):
+    provider: str
+    model: str
+    estimated_credits_per_image: float
+    estimated_usd_per_image: float
+    currency: str = "USD"
+    basis: str
+
+
 class BackendCapabilityInfo(BaseModel):
     id: str
     label: str
@@ -109,6 +124,8 @@ class BackendCapabilityInfo(BaseModel):
     default_steps: int = 16
     default_dimensions: list[int] = Field(default_factory=lambda: [1024, 1024])
     requires_dimensions_multiple_of: int = 16
+    pricing: CloudPricing | None = None
+    disclosure: str | None = None
 
 
 class Capabilities(BaseModel):
@@ -172,6 +189,17 @@ class HistoricalBackgroundInput(BaseModel):
     artifact_key: str = Field(min_length=1, max_length=64)
 
 
+class CloudCostAuthorization(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["bfl"]
+    acknowledged: bool = False
+    estimated_credits: float = Field(ge=0)
+    estimated_usd: float = Field(ge=0)
+    max_authorized_usd: float = Field(ge=0)
+    reference_transfer_acknowledged: bool = False
+
+
 class GenerationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -190,6 +218,7 @@ class GenerationRequest(BaseModel):
     shadow: ShadowInput = Field(default_factory=ShadowInput)
     support_anchor: SupportAnchorInput | None = None
     alpha_policy: AlphaPolicyInput = Field(default_factory=AlphaPolicyInput)
+    cloud_cost_authorization: CloudCostAuthorization | None = None
 
 
 class JobError(BaseModel):
@@ -213,6 +242,21 @@ class JobSummary(BaseModel):
     candidate_run_id: str | None = None
 
 
+class JobCost(BaseModel):
+    provider: str | None = None
+    status: str | None = None
+    estimated_credits: float | None = None
+    estimated_usd: float | None = None
+    max_authorized_usd: float | None = None
+    reference_transfer_acknowledged: bool | None = None
+    actual_provider_credits: float | None = None
+    actual_cost_usd: float | None = None
+    reconciled_usd: float | None = None
+    currency: str | None = None
+    provider_request_id: str | None = None
+    provider_backend: str | None = None
+
+
 class GenerationJob(BaseModel):
     id: str
     status: JobStatus
@@ -226,6 +270,7 @@ class GenerationJob(BaseModel):
     background_run_id: str | None = None
     evaluation_id: str | None = None
     error: JobError | None = None
+    cost: JobCost | None = None
     summary: JobSummary
 
 

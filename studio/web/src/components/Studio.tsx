@@ -91,6 +91,7 @@ export function Studio({ run, runs, go }: Props) {
               className={"history-item " + (run.id === r.id ? "selected" : "")}
               aria-current={run.id === r.id ? "true" : undefined}
               key={r.id}
+              title={r.title}
               onClick={() => go("Studio", r.id)}
             >
               <span className="thumb">
@@ -155,8 +156,8 @@ export function Studio({ run, runs, go }: Props) {
             onCenter={setCenter}
           />
         ) : (
-          <Empty title="Image unavailable">
-            This run has no viewable artifact.
+          <Empty title="Image missing">
+            This run has no viewable artifact recorded for the selected role.
           </Empty>
         )}
         <div className="canvas-footer">
@@ -258,6 +259,34 @@ export function Studio({ run, runs, go }: Props) {
           {run.shadow != null && (
             <Row label="Contact shadow">
               {run.shadow ? "Enabled" : "Disabled"}
+            </Row>
+          )}
+          {(run.cost_status || run.cost_usd != null) && (
+            <Row label="Cost">
+              {run.cost_status ? pretty(run.cost_status) + " · " : ""}
+              {run.provider_credits != null
+                ? `${run.provider_credits} credits · `
+                : ""}
+              {run.cost_usd != null
+                ? `USD ${run.cost_usd.toFixed(4)}`
+                : "—"}
+            </Row>
+          )}
+          {run.provider_request_id && (
+            <Row label="Provider request">
+              <code title={run.provider_request_id}>
+                {run.provider_request_id.slice(0, 18)}
+              </code>
+            </Row>
+          )}
+          {run.opaque_coverage_of_image != null && (
+            <Row label="Opaque coverage · whole image">
+              {(run.opaque_coverage_of_image * 100).toFixed(1)}%
+            </Row>
+          )}
+          {run.opaque_coverage_of_nontransparent_mask != null && (
+            <Row label="Opaque coverage · nontransparent mask">
+              {(run.opaque_coverage_of_nontransparent_mask * 100).toFixed(1)}%
             </Row>
           )}
           <Row label="Elapsed">

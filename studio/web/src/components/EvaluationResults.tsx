@@ -25,18 +25,36 @@ function statusLabel(status: string) {
 }
 
 function MetricRow({ metric, label }: { metric: Metric; label?: string }) {
+  const details = [
+    ["Definition", metric.definition],
+    ["Method", metric.method],
+    ["Applicability", metric.applicability],
+    ["Limitations", metric.limitation],
+  ].filter((entry): entry is [string, string] => Boolean(entry[1]));
   return (
     <div className="eval-metric-row">
-      <div>
-        <strong>{label ?? pretty(metric.name)}</strong>
-        {metric.limitation && (
-          <p className="eval-metric-limit">{metric.limitation}</p>
-        )}
+      <div className="eval-metric-main">
+        <div>
+          <strong>{label ?? pretty(metric.name)}</strong>
+        </div>
+        <span className="eval-metric-value">{metricValue(metric)}</span>
+        <span className={`state ${metric.status === "missing" ? "" : "good"}`}>
+          {statusLabel(metric.status)}
+        </span>
       </div>
-      <span className="eval-metric-value">{metricValue(metric)}</span>
-      <span className={`state ${metric.status === "missing" ? "" : "good"}`}>
-        {statusLabel(metric.status)}
-      </span>
+      {details.length > 0 && (
+        <details className="eval-metric-details">
+          <summary>Definition &amp; limitations</summary>
+          <dl>
+            {details.map(([term, description]) => (
+              <div key={term}>
+                <dt>{term}</dt>
+                <dd>{description}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
     </div>
   );
 }
@@ -273,9 +291,14 @@ export function EvaluationResults({
                       ? `${(preservation.opaque_coverage * 100).toFixed(1)}%`
                       : "—"}
                   </strong>
-                  <small>Opaque coverage</small>
+                  <small>Opaque coverage · whole image</small>
                 </div>
               </div>
+              <p className="eval-metric-limit">
+                Whole-image coverage divides opaque foreground pixels by all
+                pixels in the image. It is not coverage of the nontransparent
+                mask.
+              </p>
               {preservationMetric?.limitation && (
                 <p className="eval-metric-limit">
                   {preservationMetric.limitation}
@@ -522,28 +545,30 @@ export function EvaluationResults({
         <div>
           <h2>Metric definitions, applicability & limitations</h2>
           <details className="evaluation-definitions">
-            <summary>Show all metric provenance</summary>
+            <summary>Show all metric definitions, applicability &amp; limitations</summary>
             <table className="metrics">
               <thead>
                 <tr>
                   <th>Metric</th>
                   <th>Value</th>
                   <th>Status</th>
-                  <th>Applicability / limitation</th>
+                  <th>Definition / applicability / limitation</th>
                 </tr>
               </thead>
               <tbody>
                 {metrics.map((metric) => (
                   <tr key={metric.name}>
-                    <td title={metric.definition ?? metric.method}>
-                      {pretty(metric.name)}
-                    </td>
+                    <td>{pretty(metric.name)}</td>
                     <td>{metricValue(metric)}</td>
                     <td>{statusLabel(metric.status)}</td>
                     <td>
-                      {[metric.applicability, metric.limitation]
+                      {[
+                        metric.definition,
+                        metric.applicability,
+                        metric.limitation,
+                      ]
                         .filter(Boolean)
-                        .join(" · ") || "—"}
+                        .join(" · ") || metric.method}
                     </td>
                   </tr>
                 ))}

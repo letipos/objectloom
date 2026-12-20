@@ -252,6 +252,26 @@ def read_run(d: Path, origins: dict[str, dict[str, Any]] | None = None) -> Run:
         }[kind]
     if kind == "legacy":
         label = " ".join(d.name.split("-")[1:]).strip() or label
+    cost_data = m.get("cost") if isinstance(m.get("cost"), dict) else {}
+    preservation = (
+        m.get("preservation") if isinstance(m.get("preservation"), dict) else {}
+    )
+    coverage_image = preservation.get("opaque_coverage_of_image")
+    if (
+        coverage_image is None
+        and "opaque_coverage_of_nontransparent_mask" not in preservation
+    ):
+        # Older Fidelity manifests recorded only the whole-image denominator.
+        coverage_image = preservation.get("opaque_coverage")
+    coverage_mask = preservation.get("opaque_coverage_of_nontransparent_mask")
+    backend_metadata = (
+        backend.get("metadata") if isinstance(backend.get("metadata"), dict) else {}
+    )
+    request_id = backend_metadata.get("request_id")
+    cost_usd = cost_data.get("direct_api_cost_usd")
+    if cost_usd is None:
+        cost_usd = cost_data.get("estimated_usd")
+    credits = cost_data.get("provider_credits")
     arts = []
     for key, path in image_files(d, m).items():
         try:
@@ -277,6 +297,24 @@ def read_run(d: Path, origins: dict[str, dict[str, Any]] | None = None) -> Run:
         composition_backend=composition_backend,
         scene_backend=scene_backend,
         background_origin_run_id=background_origin_run_id,
+        provider_request_id=request_id if isinstance(request_id, str) else None,
+        cost_status=cost_data.get("status")
+        if isinstance(cost_data.get("status"), str)
+        else None,
+        provider_credits=float(credits)
+        if isinstance(credits, (int, float)) and not isinstance(credits, bool)
+        else None,
+        cost_usd=float(cost_usd)
+        if isinstance(cost_usd, (int, float)) and not isinstance(cost_usd, bool)
+        else None,
+        opaque_coverage_of_image=float(coverage_image)
+        if isinstance(coverage_image, (int, float))
+        and not isinstance(coverage_image, bool)
+        else None,
+        opaque_coverage_of_nontransparent_mask=float(coverage_mask)
+        if isinstance(coverage_mask, (int, float))
+        and not isinstance(coverage_mask, bool)
+        else None,
         seconds=(m.get("timings_seconds") or {}).get("total_wall_clock"),
         prompt=(m.get("prompt") or {}).get("effective"),
         artifacts=arts,

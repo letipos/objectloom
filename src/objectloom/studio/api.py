@@ -78,6 +78,7 @@ def create_app(
     *,
     state_root: Path | None = None,
     worker_plugin: Path | None = None,
+    allow_cloud: bool | None = None,
     job_timeout_seconds: float = 900.0,
     max_queue: int = 4,
 ) -> FastAPI:
@@ -93,6 +94,7 @@ def create_app(
         runs_root,
         state_root,
         worker_plugin=worker_plugin,
+        allow_cloud=allow_cloud,
         timeout_seconds=job_timeout_seconds,
         max_queue=max_queue,
     )
@@ -185,7 +187,7 @@ def create_app(
 
     @app.get("/api/v1/capabilities")
     def capabilities() -> Capabilities:
-        return studio_capabilities()
+        return studio_capabilities(supervisor.allow_cloud)
 
     @app.get("/api/v1/backgrounds")
     def backgrounds() -> list[BackgroundOption]:

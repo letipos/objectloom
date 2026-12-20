@@ -89,7 +89,7 @@ export default function App() {
       <div className={"app " + (showRail ? "show-rail" : "")}>
         <header className="appbar">
           <div className="wordmark">
-            <img src="/loom.svg" alt="" />
+            <img src="/field.svg" alt="" width="26" height="26" />
             <b>Objectloom</b>
             <i />
             <span>Studio</span>
@@ -143,7 +143,7 @@ export default function App() {
                   <HardDrive size={14} />
                   <span>Local archive</span>
                   <em>/</em>
-                  <strong>{run.reference_name ?? run.title}</strong>
+                  <strong title={run.title}>{run.title}</strong>
                 </div>
                 <label className="run-picker">
                   <span>Selected run</span>

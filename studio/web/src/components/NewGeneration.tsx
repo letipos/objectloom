@@ -64,6 +64,9 @@ type DraftState = {
   backend: string;
   model: string;
   quantization: string;
+  cloudCostAcknowledged: boolean;
+  cloudReferenceTransferAcknowledged: boolean;
+  cloudMaxAuthorizedUsd: number;
   seed: number;
   steps: number;
   width: number;
@@ -101,6 +104,9 @@ function defaultDraft(): DraftState {
     backend: "local",
     model: "",
     quantization: "q8",
+    cloudCostAcknowledged: false,
+    cloudReferenceTransferAcknowledged: false,
+    cloudMaxAuthorizedUsd: 0.01,
     seed: 42,
     steps: 16,
     width: 1024,
@@ -151,6 +157,14 @@ function loadDraft(): DraftState {
       alpha: { ...base.alpha, ...(parsed.alpha ?? {}) },
       briefMode: parsed.briefMode === "raw" ? "raw" : "structured",
       hybridSource: parsed.hybridSource === "supply" ? "supply" : "generate",
+      cloudCostAcknowledged: parsed.cloudCostAcknowledged === true,
+      cloudReferenceTransferAcknowledged:
+        parsed.cloudReferenceTransferAcknowledged === true,
+      cloudMaxAuthorizedUsd:
+        typeof parsed.cloudMaxAuthorizedUsd === "number" &&
+        Number.isFinite(parsed.cloudMaxAuthorizedUsd)
+          ? parsed.cloudMaxAuthorizedUsd
+          : base.cloudMaxAuthorizedUsd,
       background,
     };
   } catch {
@@ -169,7 +183,12 @@ function briefHasContent(draft: DraftState): boolean {
   );
 }
 
-function buildRequest(draft: DraftState): GenerationRequest {
+function buildRequest(
+  draft: DraftState,
+  backend: "local" | "cloud",
+  cloudPricing: Capabilities["backends"][number]["pricing"] | null,
+  cloudModels: string[],
+): GenerationRequest {
   const structured = {
     scene: draft.brief.scene,
     surface: draft.brief.surface,
@@ -204,16 +223,50 @@ function buildRequest(draft: DraftState): GenerationRequest {
     request.brief = { ...EMPTY_BRIEF, raw_prompt: null };
     setBackground();
   } else if (draft.mode === "creative") {
-    request.backend = draft.backend;
-    request.model = draft.model || null;
-    request.quantization = draft.quantization || null;
+    request.backend = backend;
+    if (backend === "cloud") {
+      request.model =
+        draft.model && cloudModels.includes(draft.model) ? draft.model : null;
+      request.quantization = null;
+      if (cloudPricing) {
+        request.cloud_cost_authorization = {
+          provider: "bfl",
+          acknowledged: draft.cloudCostAcknowledged,
+          estimated_credits: cloudPricing.estimated_credits_per_image,
+          estimated_usd: cloudPricing.estimated_usd_per_image,
+          max_authorized_usd: draft.cloudMaxAuthorizedUsd,
+          reference_transfer_acknowledged:
+            draft.cloudReferenceTransferAcknowledged,
+        };
+      }
+    } else {
+      request.model = draft.model || null;
+      request.quantization = draft.quantization || null;
+    }
   } else if (draft.hybridSource === "supply") {
     request.brief = { ...EMPTY_BRIEF, raw_prompt: null };
     setBackground();
   } else {
-    request.backend = draft.backend;
-    request.model = draft.model || null;
-    request.quantization = draft.quantization || null;
+    request.backend = backend;
+    if (backend === "cloud") {
+      request.model =
+        draft.model && cloudModels.includes(draft.model) ? draft.model : null;
+      request.quantization = null;
+      if (cloudPricing) {
+        request.cloud_cost_authorization = {
+          provider: "bfl",
+          acknowledged: draft.cloudCostAcknowledged,
+          estimated_credits: cloudPricing.estimated_credits_per_image,
+          estimated_usd: cloudPricing.estimated_usd_per_image,
+          max_authorized_usd: draft.cloudMaxAuthorizedUsd,
+          reference_transfer_acknowledged:
+            draft.cloudReferenceTransferAcknowledged,
+        };
+      }
+    } else {
+      request.model = draft.model || null;
+      request.quantization = draft.quantization || null;
+    }
   }
   return request;
 }
@@ -450,6 +503,13 @@ export function NewGeneration({ go, onGenerated }: Props) {
         : verifiedQuantizations.includes(q)
           ? q
           : q;
+  const cloudEnabled = Boolean(cloudBackend?.enabled);
+  const cloudPricing = cloudBackend?.pricing ?? null;
+  const cloudModels = cloudBackend?.supported_models ?? [
+    "flux-3-image-klein",
+  ];
+  const effectiveBackend: "local" | "cloud" =
+    draft.backend === "cloud" && cloudEnabled ? "cloud" : "local";
 
   const previewItems = useMemo(() => {
     const items: {
@@ -519,6 +579,8 @@ export function NewGeneration({ go, onGenerated }: Props) {
         mode === "creative"
           ? current.references
           : current.references.slice(0, 1),
+      cloudCostAcknowledged: false,
+      cloudReferenceTransferAcknowledged: false,
     }));
   };
 
@@ -572,6 +634,8 @@ export function NewGeneration({ go, onGenerated }: Props) {
       setDraft((current) => ({
         ...current,
         references: [...current.references, ...added],
+        cloudCostAcknowledged: false,
+        cloudReferenceTransferAcknowledged: false,
       }));
       if (!activePreview && added[0]) setPreviewKey(`ref:${added[0].id}`);
     } catch (error) {
@@ -627,6 +691,8 @@ export function NewGeneration({ go, onGenerated }: Props) {
     setDraft((current) => ({
       ...current,
       references: current.references.filter((ref) => ref.id !== id),
+      cloudCostAcknowledged: false,
+      cloudReferenceTransferAcknowledged: false,
     }));
     setPreviewKey((key) => (key === `ref:${id}` ? "" : key));
   }
@@ -663,7 +729,43 @@ export function NewGeneration({ go, onGenerated }: Props) {
         return;
       }
     }
-    const body = buildRequest(draft);
+    const inferenceActive =
+      draft.mode === "creative" ||
+      (draft.mode === "hybrid" && draft.hybridSource === "generate");
+    if (inferenceActive && effectiveBackend === "cloud") {
+      if (!cloudEnabled || !cloudPricing) {
+        setFormError(
+          cloudBackend?.reason ?? "Cloud execution is not available on this server.",
+        );
+        return;
+      }
+      if (!draft.cloudCostAcknowledged) {
+        setFormError("Authorize the estimated cloud cost for this job.");
+        return;
+      }
+      if (draft.cloudMaxAuthorizedUsd + 1e-9 < cloudPricing.estimated_usd_per_image) {
+        setFormError(
+          "Authorization threshold must cover the estimated cloud cost.",
+        );
+        return;
+      }
+      if (
+        draft.mode === "creative" &&
+        draft.references.length > 0 &&
+        !draft.cloudReferenceTransferAcknowledged
+      ) {
+        setFormError(
+          "Acknowledge that reference images are transmitted to BFL for Creative cloud reference editing.",
+        );
+        return;
+      }
+    }
+    const body = buildRequest(
+      draft,
+      effectiveBackend,
+      cloudPricing,
+      cloudModels,
+    );
     const bodyString = JSON.stringify(body);
     const key =
       pendingKeyRef.current && pendingKeyRef.current.body === bodyString
@@ -689,6 +791,11 @@ export function NewGeneration({ go, onGenerated }: Props) {
       }
       pendingKeyRef.current = null;
       const created = data as GenerationJob;
+      setDraft((current) => ({
+        ...current,
+        cloudCostAcknowledged: false,
+        cloudReferenceTransferAcknowledged: false,
+      }));
       applyJob(created);
       startPollingRef.current(created.id);
       setSubmitting(false);
@@ -738,6 +845,7 @@ export function NewGeneration({ go, onGenerated }: Props) {
       ? localBackend.supported_quantizations
       : ["q8", "q4", "bf16"];
   const localModels = localBackend?.supported_models ?? [];
+  const showCloudAuthorization = showInference && effectiveBackend === "cloud";
 
   return (
     <div
@@ -961,6 +1069,8 @@ export function NewGeneration({ go, onGenerated }: Props) {
               key={activePreview.key}
               src={activePreview.src}
               alt={activePreview.alt}
+              width={activePreview.width}
+              height={activePreview.height}
               draggable={false}
             />
           </div>
@@ -988,9 +1098,13 @@ export function NewGeneration({ go, onGenerated }: Props) {
             <div className="job-copy">
               <strong className="job-title">
                 {job.status === "queued"
-                  ? "Queued for local generation"
+                  ? job.summary.backend === "cloud"
+                    ? "Queued for BFL Cloud generation"
+                    : "Queued for local generation"
                   : job.status === "running"
-                    ? "Running local inference"
+                    ? job.summary.backend === "cloud"
+                      ? "Running BFL Cloud inference"
+                      : "Running local inference"
                     : job.status === "succeeded"
                       ? "Generation complete"
                       : job.status === "failed"
@@ -999,7 +1113,14 @@ export function NewGeneration({ go, onGenerated }: Props) {
               </strong>
               <small>
                 {job.mode === "evaluation" ? "Evaluation" : modeTitle[job.mode]}
-                {job.summary.backend ? " · " + job.summary.backend : ""}
+                {job.summary.backend
+                  ? " · " +
+                    (job.summary.backend === "cloud"
+                      ? "BFL Cloud"
+                      : job.summary.backend === "local"
+                        ? "MFLUX Local"
+                        : job.summary.backend)
+                  : ""}
                 {job.status === "running" && elapsed != null
                   ? ` · Elapsed ${elapsed.toFixed(1)} s`
                   : job.status === "queued"
@@ -1010,13 +1131,39 @@ export function NewGeneration({ go, onGenerated }: Props) {
               </small>
               {job.status === "running" && (
                 <p>
-                  Inference runs in a supervised local process. The interface
-                  stays responsive; no percentage estimate is shown.
+                  {job.summary.backend === "cloud"
+                    ? "Cloud inference runs in a supervised process. No automatic retries of billable submissions; provider-reported cost and request provenance are recorded."
+                    : "Inference runs in a supervised local process. The interface stays responsive; no percentage estimate is shown."}
                 </p>
               )}
               {job.status === "queued" && (
-                <p>Waiting for the active local inference job to finish.</p>
+                <p>Waiting for the active inference job to finish.</p>
               )}
+              {job.cost &&
+                (job.cost.actual_provider_credits != null ||
+                  job.cost.actual_cost_usd != null ||
+                  job.cost.estimated_usd != null) && (
+                  <p className="job-cost">
+                    {job.cost.actual_cost_usd != null
+                      ? `Provider-reported cost: ${
+                          job.cost.actual_provider_credits != null
+                            ? job.cost.actual_provider_credits +
+                              " credits / "
+                            : ""
+                        }USD ${job.cost.actual_cost_usd.toFixed(4)}`
+                      : job.cost.estimated_usd != null
+                        ? `Estimated authorized cost: ${
+                            job.cost.estimated_credits ?? 0
+                          } credits / USD ${job.cost.estimated_usd.toFixed(4)}`
+                        : "Cost unavailable"}
+                    {job.cost.provider_request_id && (
+                      <>
+                        {" "}
+                        · Request <code>{job.cost.provider_request_id}</code>
+                      </>
+                    )}
+                  </p>
+                )}
               {(job.status === "failed" || job.status === "cancelled") && (
                 <>
                   <p>
@@ -1455,6 +1602,105 @@ export function NewGeneration({ go, onGenerated }: Props) {
             </Section>
           )}
 
+          {showCloudAuthorization && (
+            <Section name="Cloud execution & cost authorization">
+              {!cloudEnabled || !cloudPricing ? (
+                <p className="form-error" role="alert">
+                  <AlertTriangle size={14} />{" "}
+                  {cloudBackend?.reason ??
+                    "Cloud execution is not available on this server."}
+                </p>
+              ) : (
+                <>
+                  <p className="cloud-disclosure">
+                    {cloudBackend?.disclosure}
+                  </p>
+                  {draft.mode === "creative" &&
+                    draft.references.length > 0 && (
+                      <label className="toggle-row cloud-warning">
+                        <input
+                          type="checkbox"
+                          aria-label="Authorize cloud reference image transfer"
+                          checked={draft.cloudReferenceTransferAcknowledged}
+                          onChange={(event) =>
+                            setDraft((current) => ({
+                              ...current,
+                              cloudReferenceTransferAcknowledged:
+                                event.target.checked,
+                            }))
+                          }
+                        />
+                        <span>
+                          I understand {draft.references.length} reference
+                          image{draft.references.length === 1 ? "" : "s"} will
+                          be transmitted to BFL for cloud reference editing.
+                        </span>
+                      </label>
+                    )}
+                  <div className="cloud-estimate">
+                    <span>Estimated cost before submission</span>
+                    <strong>
+                      {cloudPricing.estimated_credits_per_image} BFL credits ≈
+                      USD{" "}
+                      {cloudPricing.estimated_usd_per_image.toFixed(4)}
+                    </strong>
+                    <small>{cloudPricing.basis}</small>
+                    {draft.mode === "hybrid" && (
+                      <small>
+                        One BFL image is billed for the generated empty scene;
+                        product segmentation and composition remain local. The
+                        Hybrid child run is not counted twice.
+                      </small>
+                    )}
+                  </div>
+                  <label className="toggle-row">
+                    <input
+                      type="checkbox"
+                      aria-label="Authorize estimated cloud cost"
+                      checked={draft.cloudCostAcknowledged}
+                      onChange={(event) =>
+                        setDraft((current) => ({
+                          ...current,
+                          cloudCostAcknowledged: event.target.checked,
+                        }))
+                      }
+                    />
+                    <span>
+                      Authorize this per-job cloud cost. No automatic retries
+                      of billable submissions.
+                    </span>
+                  </label>
+                  <label className="field">
+                    <span>Authorization threshold (USD, estimate-based)</span>
+                    <input
+                      type="number"
+                      aria-label="Max authorized USD"
+                      min={0}
+                      step={0.001}
+                      value={draft.cloudMaxAuthorizedUsd}
+                      onChange={(event) =>
+                        setDraft((current) => ({
+                          ...current,
+                          cloudMaxAuthorizedUsd: Number(event.target.value),
+                        }))
+                      }
+                    />
+                  </label>
+                  <p className="section-help">
+                    This authorizes a single job based on the estimate above; it
+                    is not a provider-enforced spending cap. The provider-reported
+                    cost is recorded after submission.
+                  </p>
+                  {draft.cloudMaxAuthorizedUsd + 1e-9 <
+                    cloudPricing.estimated_usd_per_image && (
+                    <p className="section-help warning-note">
+                      Authorization threshold must cover the estimated cost.
+                    </p>
+                  )}
+                </>
+              )}
+            </Section>
+          )}
           <details className="advanced" data-testid="advanced-parameters">
             <summary>Advanced parameters</summary>
             <div className="advanced-body">
@@ -1464,90 +1710,136 @@ export function NewGeneration({ go, onGenerated }: Props) {
                     <span>Backend</span>
                     <select
                       aria-label="Backend"
-                      value={draft.backend}
-                      onChange={(event) =>
+                      value={effectiveBackend}
+                      onChange={(event) => {
+                        const value = event.target.value;
                         setDraft((current) => ({
                           ...current,
-                          backend: event.target.value,
-                        }))
-                      }
+                          backend: value,
+                          model: "",
+                          cloudCostAcknowledged: false,
+                          cloudReferenceTransferAcknowledged: false,
+                        }));
+                      }}
                     >
                       <option value="local">
                         {localBackend?.label ?? "MFLUX Local"}
                       </option>
-                      <option value="cloud" disabled>
-                        {cloudBackend?.label ?? "BFL Cloud"} (disabled)
+                      <option value="cloud" disabled={!cloudEnabled}>
+                        {cloudBackend?.label ?? "BFL Cloud"}
+                        {cloudEnabled ? "" : " (disabled)"}
                       </option>
                     </select>
                   </label>
-                  {cloudBackend && (
+                  {cloudBackend && !cloudEnabled && (
                     <p className="section-help">
                       <Cpu size={12} /> {cloudBackend.reason}
                     </p>
                   )}
-                  <div className="field-grid two">
+                  {cloudBackend && cloudEnabled && effectiveBackend === "local" && (
+                    <p className="section-help">
+                      <Cpu size={12} /> BFL Cloud is enabled on this server.
+                      Select it for explicit per-job cost authorization.
+                    </p>
+                  )}
+                  {effectiveBackend === "cloud" ? (
                     <label className="field">
                       <span>Model</span>
                       <select
                         aria-label="Model"
-                        value={draft.model}
-                        onChange={(event) => {
-                          const value = event.target.value;
+                        value={
+                          cloudModels.includes(draft.model) ? draft.model : ""
+                        }
+                        onChange={(event) =>
                           setDraft((current) => ({
                             ...current,
-                            model: value,
-                            quantization: value
-                              ? value.endsWith("-q4")
-                                ? "q4"
-                                : value.endsWith("-bf16")
-                                  ? "bf16"
-                                  : "q8"
-                              : current.quantization,
-                          }));
-                        }}
+                            model: event.target.value,
+                          }))
+                        }
                       >
-                        <option value="">Backend default</option>
-                        {localModels.map((model) => (
+                        <option value="">
+                          Backend default ({cloudBackend?.default_model})
+                        </option>
+                        {cloudModels.map((model) => (
                           <option key={model} value={model}>
-                            {modelLabel(model)}
+                            {model}
                           </option>
                         ))}
                       </select>
                     </label>
-                    <label className="field">
-                      <span>Quantization</span>
-                      <select
-                        aria-label="Quantization"
-                        value={draft.quantization}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          setDraft((current) => ({
-                            ...current,
-                            quantization: value,
-                            model:
-                              current.model &&
-                              current.model !==
-                                modelForQuantization(value, caps)
-                                ? ""
-                                : current.model,
-                          }));
-                        }}
-                      >
-                        {quantizations.map((q) => (
-                          <option key={q} value={q}>
-                            {quantizationText(q)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  {unverifiedQuantizations.includes(draft.quantization) && (
-                    <p className="section-help warning-note">
-                      <AlertTriangle size={12} />{" "}
-                      {draft.quantization.toUpperCase()} is available but marked
-                      unverified. Q8 remains the validated local default.
+                  ) : (
+                    <div className="field-grid two">
+                      <label className="field">
+                        <span>Model</span>
+                        <select
+                          aria-label="Model"
+                          value={draft.model}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setDraft((current) => ({
+                              ...current,
+                              model: value,
+                              quantization: value
+                                ? value.endsWith("-q4")
+                                  ? "q4"
+                                  : value.endsWith("-bf16")
+                                    ? "bf16"
+                                    : "q8"
+                                : current.quantization,
+                            }));
+                          }}
+                        >
+                          <option value="">Backend default</option>
+                          {localModels.map((model) => (
+                            <option key={model} value={model}>
+                              {modelLabel(model)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="field">
+                        <span>Quantization</span>
+                        <select
+                          aria-label="Quantization"
+                          value={draft.quantization}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setDraft((current) => ({
+                              ...current,
+                              quantization: value,
+                              model:
+                                current.model &&
+                                current.model !==
+                                  modelForQuantization(value, caps)
+                                  ? ""
+                                  : current.model,
+                            }));
+                          }}
+                        >
+                          {quantizations.map((q) => (
+                            <option key={q} value={q}>
+                              {quantizationText(q)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  {effectiveBackend === "cloud" && (
+                    <p className="section-help">
+                      Quantization applies to local MFLUX only. BFL Cloud
+                      execution is billed per job and never falls back silently
+                      to local inference.
                     </p>
                   )}
+                  {effectiveBackend === "local" &&
+                    unverifiedQuantizations.includes(draft.quantization) && (
+                      <p className="section-help warning-note">
+                        <AlertTriangle size={12} />{" "}
+                        {draft.quantization.toUpperCase()} is available but marked
+                        unverified. Q8 remains the validated local default.
+                      </p>
+                    )}
                   <div className="field-grid two">
                     <label className="field">
                       <span>Seed</span>
@@ -1729,7 +2021,11 @@ export function NewGeneration({ go, onGenerated }: Props) {
             )}
           </div>
           <small>
-            {modeTitle[draft.mode]} · local only · cloud inference disabled
+            {showInference && effectiveBackend === "cloud"
+              ? `${modeTitle[draft.mode]} · BFL Cloud · explicit per-job authorization`
+              : `${modeTitle[draft.mode]} · ${
+                  draft.mode === "fidelity" ? "Local CPU" : "MFLUX Local"
+                } · cloud inference ${cloudEnabled ? "available" : "disabled"}`}
           </small>
         </div>
       </aside>

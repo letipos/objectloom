@@ -50,8 +50,20 @@ export function Compare({ run }: { run: Run }) {
         </div>
       </div>
       {!before || !after ? (
-        <Empty title="Image pair unavailable">
-          Select a run with a reference and an output for comparison.
+        <Empty
+          title={
+            !before && !after
+              ? "Reference and output images missing"
+              : !before
+                ? "Reference image missing"
+                : "Output image missing"
+          }
+        >
+          {!before && !after
+            ? "This record has neither a reference artifact nor an output artifact."
+            : !before
+              ? "This record has an output artifact but no reference artifact to compare with."
+              : "This record has a reference artifact but no output artifact to compare."}
         </Empty>
       ) : (
         <>

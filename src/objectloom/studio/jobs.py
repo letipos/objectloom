@@ -34,6 +34,7 @@ from typing import Any
 
 from objectloom.backends.mflux import MFLUX_QUANTIZATION_MAP, MFLUX_SUPPORTED_MODELS
 from objectloom.contracts import (
+    DEFAULT_CREATIVE_MODEL_CLOUD,
     AlphaPolicy,
     CreativeBrief,
     InvalidInputError,
@@ -43,11 +44,16 @@ from objectloom.contracts import (
 from objectloom.runstore import utc_now, write_json_atomic
 
 from .capabilities import (
+    CLOUD_ESTIMATED_CREDITS_PER_IMAGE,
+    CLOUD_ESTIMATED_USD_PER_IMAGE,
+    CLOUD_PROVIDER,
     MAX_DIMENSION,
     MAX_IMAGE_PIXELS,
     MAX_JOB_INPUT_BYTES,
     MAX_JOB_INPUT_PIXELS,
     MIN_DIMENSION,
+    cloud_credential_available,
+    cloud_opt_in_enabled,
     studio_capabilities,
 )
 from .catalog import historical_background
@@ -57,6 +63,7 @@ from .models import (
     EvaluationJobRequest,
     GenerationJob,
     GenerationRequest,
+    JobCost,
     JobError,
     JobSummary,
 )
@@ -118,23 +125,110 @@ def _compile_brief(request: GenerationRequest) -> str:
         raise StudioError("invalid_input", str(exc), 400) from None
 
 
-def _normalize_backend(value: str | None) -> str:
+def _normalize_backend(value: str | None, allow_cloud: bool) -> str:
     canonical = (value or "").lower().strip()
     if canonical in CLOUD_BACKENDS:
-        raise StudioError(
-            "cloud_disabled",
-            "Cloud inference is disabled in this local Studio build.",
-            403,
-        )
+        if not allow_cloud:
+            raise StudioError(
+                "cloud_disabled",
+                "Cloud inference is disabled by default. Set "
+                "OBJECTLOOM_STUDIO_ALLOW_CLOUD=1 on the local Studio server to opt in.",
+                403,
+            )
+        if not cloud_credential_available():
+            raise StudioError(
+                "cloud_unavailable",
+                "Cloud execution is enabled but BFL_API_KEY is not configured "
+                "in the Studio server environment.",
+                503,
+            )
+        return "cloud"
     if canonical in ("local", "mflux", "mflux-local"):
         return "local"
     if canonical == "":
         return "local"
     raise StudioError(
         "invalid_input",
-        "Unsupported backend. Only local inference is available.",
+        "Unsupported backend. Available backends: local, cloud.",
         400,
     )
+
+
+def _resolve_cloud_model(request: GenerationRequest) -> str:
+    model = request.model.strip() if request.model else None
+    if model == "":
+        model = None
+    if model is not None and model != DEFAULT_CREATIVE_MODEL_CLOUD:
+        raise StudioError(
+            "invalid_input",
+            f"Unsupported cloud model. Supported model: {DEFAULT_CREATIVE_MODEL_CLOUD}.",
+            400,
+        )
+    if request.quantization:
+        raise StudioError(
+            "invalid_input",
+            "BFL cloud backend does not accept quantization parameters.",
+            400,
+        )
+    return model or DEFAULT_CREATIVE_MODEL_CLOUD
+
+
+def _validate_cloud_authorization(
+    request: GenerationRequest, *, require_reference_disclosure: bool
+) -> Any:
+    auth = request.cloud_cost_authorization
+    if auth is None:
+        raise StudioError(
+            "cost_authorization_required",
+            "Explicit per-job cloud cost authorization is required before submission.",
+            400,
+        )
+    if auth.provider != CLOUD_PROVIDER:
+        raise StudioError(
+            "invalid_input", "Cloud cost authorization provider must be bfl.", 400
+        )
+    if not auth.acknowledged:
+        raise StudioError(
+            "cost_authorization_required",
+            "Authorize the estimated cloud cost for this job before submission.",
+            400,
+        )
+    if (
+        abs(auth.estimated_credits - CLOUD_ESTIMATED_CREDITS_PER_IMAGE) > 1e-6
+        or abs(auth.estimated_usd - CLOUD_ESTIMATED_USD_PER_IMAGE) > 1e-6
+    ):
+        raise StudioError(
+            "cost_authorization_mismatch",
+            "Authorized estimate does not match the current server estimate "
+            f"({CLOUD_ESTIMATED_CREDITS_PER_IMAGE} credits / "
+            f"USD {CLOUD_ESTIMATED_USD_PER_IMAGE:.3f} per BFL image).",
+            409,
+        )
+    if auth.max_authorized_usd + 1e-9 < CLOUD_ESTIMATED_USD_PER_IMAGE:
+        raise StudioError(
+            "invalid_input",
+            "max_authorized_usd must cover the estimated cloud cost.",
+            400,
+        )
+    if require_reference_disclosure and not auth.reference_transfer_acknowledged:
+        raise StudioError(
+            "reference_transfer_not_acknowledged",
+            "Acknowledge that reference images are transmitted to BFL for "
+            "Creative cloud reference editing.",
+            400,
+        )
+    return auth
+
+
+def _cloud_spec_authorization(auth: Any) -> dict[str, Any]:
+    return {
+        "provider": CLOUD_PROVIDER,
+        "acknowledged": True,
+        "estimated_credits": auth.estimated_credits,
+        "estimated_usd": auth.estimated_usd,
+        "max_authorized_usd": auth.max_authorized_usd,
+        "reference_transfer_acknowledged": auth.reference_transfer_acknowledged,
+    }
 
 
 def _resolve_local_model(request: GenerationRequest) -> tuple[str, str | None]:
@@ -312,6 +406,7 @@ def build_job_spec(
     runs_root: Path,
     work_dir: Path,
     job_id: str,
+    allow_cloud: bool = False,
 ) -> tuple[dict[str, Any], JobSummary]:
     """Validate a browser request against engine contracts and stage inputs."""
     mode = request.mode
@@ -390,6 +485,13 @@ def build_job_spec(
         total_bytes += int(background_provenance["size_bytes"])
 
     if mode == "fidelity":
+        if (request.backend or "").lower().strip() in CLOUD_BACKENDS:
+            raise StudioError(
+                "invalid_input",
+                "Cloud backend applies only to Creative and generated Hybrid scenes; "
+                "Fidelity mode is deterministic local CPU composition.",
+                400,
+            )
         if background_path is None:
             raise StudioError(
                 "invalid_input",
@@ -418,7 +520,7 @@ def build_job_spec(
         return spec, summary
 
     if mode == "creative":
-        _normalize_backend(request.backend)
+        backend = _normalize_backend(request.backend, allow_cloud)
         if background_path is not None:
             raise StudioError(
                 "invalid_input",
@@ -428,14 +530,22 @@ def build_job_spec(
         _check_aggregate_inputs(total_pixels, total_bytes)
         prompt = _compile_brief(request)
         _validate_dimensions(request)
-        model, quantization = _resolve_local_model(request)
+        cloud_auth = None
+        if backend == "cloud":
+            model = _resolve_cloud_model(request)
+            quantization = None
+            cloud_auth = _validate_cloud_authorization(
+                request, require_reference_disclosure=bool(reference_paths)
+            )
+        else:
+            model, quantization = _resolve_local_model(request)
         spec = {
             "job_id": job_id,
             "mode": "creative",
             "runs_root": str(runs_root),
             "references": [item["path"] for item in reference_paths],
             "brief": request.brief.model_dump(),
-            "backend": "local",
+            "backend": backend,
             "model": model,
             "quantization": quantization,
             "seed": request.seed,
@@ -444,9 +554,11 @@ def build_job_spec(
             "height": request.height,
             "max_pixels": MAX_IMAGE_PIXELS,
         }
+        if cloud_auth is not None:
+            spec["cloud_cost_authorization"] = _cloud_spec_authorization(cloud_auth)
         summary = JobSummary(
             mode="creative",
-            backend="local",
+            backend=backend,
             model=model,
             quantization=quantization,
             seed=request.seed,
@@ -459,12 +571,19 @@ def build_job_spec(
         return spec, summary
 
     # Hybrid mode
-    _normalize_backend(request.backend)
     shadow = _validate_shadow(request)
     anchor = _validate_anchor(request)
     alpha = _validate_alpha(request)
     supplied = background_path is not None
     if supplied:
+        if (request.backend or "").lower().strip() in CLOUD_BACKENDS:
+            raise StudioError(
+                "invalid_input",
+                "Cloud backend applies only to generated Hybrid scenes; supplied "
+                "background composition is local CPU.",
+                400,
+            )
+        _normalize_backend(request.backend, allow_cloud)
         if _has_brief_content(request):
             raise StudioError(
                 "invalid_input",
@@ -504,7 +623,16 @@ def build_job_spec(
 
     _check_aggregate_inputs(total_pixels, total_bytes)
     prompt = _compile_brief(request)
-    model, quantization = _resolve_local_model(request)
+    backend = _normalize_backend(request.backend, allow_cloud)
+    cloud_auth = None
+    if backend == "cloud":
+        model = _resolve_cloud_model(request)
+        quantization = None
+        cloud_auth = _validate_cloud_authorization(
+            request, require_reference_disclosure=False
+        )
+    else:
+        model, quantization = _resolve_local_model(request)
     spec = {
         "job_id": job_id,
         "mode": "hybrid",
@@ -514,7 +642,7 @@ def build_job_spec(
         "background_name": None,
         "background_provenance": None,
         "scene_brief": request.brief.model_dump(),
-        "backend": "local",
+        "backend": backend,
         "model": model,
         "quantization": quantization,
         "seed": request.seed,
@@ -527,9 +655,11 @@ def build_job_spec(
         "support_anchor": anchor.as_dict() if anchor else None,
         "max_pixels": MAX_IMAGE_PIXELS,
     }
+    if cloud_auth is not None:
+        spec["cloud_cost_authorization"] = _cloud_spec_authorization(cloud_auth)
     summary = JobSummary(
         mode="hybrid",
-        backend="local",
+        backend=backend,
         model=model,
         quantization=quantization,
         seed=request.seed,
@@ -546,6 +676,7 @@ def worker_environment(
     *,
     state_root: Path,
     worker_plugin: Path | None,
+    cloud_authorized: bool = False,
 ) -> dict[str, str]:
     """Build a minimal worker environment without credentials or network hints."""
     allow = {
@@ -583,6 +714,10 @@ def worker_environment(
     env["TRANSFORMERS_OFFLINE"] = "1"
     env["HF_HUB_DISABLE_TELEMETRY"] = "1"
     env["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
+    if cloud_authorized:
+        credential = os.environ.get("BFL_API_KEY", "").strip()
+        if credential:
+            env["BFL_API_KEY"] = credential
     if worker_plugin is not None:
         env["OBJECTLOOM_STUDIO_WORKER_PLUGIN"] = str(worker_plugin.resolve())
         env["OBJECTLOOM_STUDIO_TEST_WORKER"] = "1"
@@ -596,6 +731,7 @@ class JobSupervisor:
         state_root: Path,
         *,
         worker_plugin: Path | None = None,
+        allow_cloud: bool | None = None,
         timeout_seconds: float = 900.0,
         max_queue: int = 4,
         poll_interval: float = 0.05,
@@ -604,6 +740,9 @@ class JobSupervisor:
         self.runs_root = Path(runs_root).resolve()
         self.state_root = Path(state_root).resolve()
         self.worker_plugin = worker_plugin
+        self.allow_cloud = (
+            cloud_opt_in_enabled() if allow_cloud is None else bool(allow_cloud)
+        )
         self.timeout_seconds = timeout_seconds
         self.max_queue = max_queue
         self.poll_interval = poll_interval
@@ -981,6 +1120,9 @@ class JobSupervisor:
             background_run_id=record.get("background_run_id"),
             evaluation_id=record.get("evaluation_id"),
             error=JobError(**error) if isinstance(error, dict) else None,
+            cost=JobCost(**record["cost"])
+            if isinstance(record.get("cost"), dict)
+            else None,
             summary=JobSummary(**record["summary"]),
         )
 
@@ -1068,6 +1210,30 @@ class JobSupervisor:
             except Exception:
                 self._cleanup_work(job_id)
                 raise
+            cloud_job = spec.get("backend") == "cloud"
+            initial_cost: dict[str, Any] | None = None
+            auth = spec.get("cloud_cost_authorization")
+            if cloud_job and isinstance(auth, dict):
+                initial_cost = {
+                    "provider": CLOUD_PROVIDER,
+                    "status": "estimated",
+                    "estimated_credits": float(
+                        auth.get("estimated_credits", CLOUD_ESTIMATED_CREDITS_PER_IMAGE)
+                    ),
+                    "estimated_usd": float(
+                        auth.get("estimated_usd", CLOUD_ESTIMATED_USD_PER_IMAGE)
+                    ),
+                    "max_authorized_usd": float(auth.get("max_authorized_usd", 0.0)),
+                    "reference_transfer_acknowledged": bool(
+                        auth.get("reference_transfer_acknowledged", False)
+                    ),
+                    "actual_provider_credits": None,
+                    "actual_cost_usd": None,
+                    "reconciled_usd": None,
+                    "currency": "USD",
+                    "provider_request_id": None,
+                    "provider_backend": None,
+                }
             record: dict[str, Any] = {
                 "id": job_id,
                 "status": "queued",
@@ -1082,6 +1248,8 @@ class JobSupervisor:
                 "pid": None,
                 "pgid": None,
                 "cancel_requested": False,
+                "cloud": cloud_job,
+                "cost": initial_cost,
                 "summary": summary.model_dump(mode="json"),
             }
             self._records[job_id] = record
@@ -1106,7 +1274,12 @@ class JobSupervisor:
             payload_hash=self._payload_hash(request),
             idempotency_key=idempotency_key,
             spec_builder=lambda work_dir, job_id: build_job_spec(
-                request, self.uploads, self.runs_root, work_dir, job_id
+                request,
+                self.uploads,
+                self.runs_root,
+                work_dir,
+                job_id,
+                self.allow_cloud,
             ),
         )
 
@@ -1278,8 +1451,12 @@ class JobSupervisor:
     def _execute(self, job_id: str) -> None:
         self.logs_root.mkdir(parents=True, exist_ok=True)
         log_path = self.logs_root / f"{job_id}.log"
+        current = self._read_record_file(job_id)
+        cloud_authorized = bool(current and current.get("cloud"))
         env = worker_environment(
-            state_root=self.state_root, worker_plugin=self.worker_plugin
+            state_root=self.state_root,
+            worker_plugin=self.worker_plugin,
+            cloud_authorized=cloud_authorized,
         )
         with log_path.open("wb") as log:
             try:
@@ -1365,6 +1542,47 @@ class JobSupervisor:
             record["finished_at"] = _utc_text()
             record["pid"] = None
             record["pgid"] = None
+            if result is not None:
+                reported_cost = result.get("cost")
+                provider_backend = result.get("provider_backend")
+                request_id = result.get("provider_request_id")
+                base_cost = dict(record.get("cost") or {})
+                if isinstance(reported_cost, dict):
+                    status = reported_cost.get("status")
+                    provider_credits = reported_cost.get("provider_credits")
+                    direct_cost = reported_cost.get("direct_api_cost_usd")
+                    if direct_cost is None:
+                        direct_cost = reported_cost.get("estimated_usd")
+                    if provider_backend == "bfl-api":
+                        provider = "bfl"
+                    elif provider_backend:
+                        provider = "local"
+                    else:
+                        provider = base_cost.get("provider") or (
+                            "local"
+                            if record.get("mode") in ("creative", "hybrid")
+                            else None
+                        )
+                    base_cost.update(
+                        {
+                            "provider": provider,
+                            "status": status,
+                            "actual_provider_credits": provider_credits,
+                            "actual_cost_usd": direct_cost
+                            if (status == "measured" or provider_credits is not None)
+                            else None,
+                            "reconciled_usd": reported_cost.get("reconciled_usd"),
+                            "currency": reported_cost.get("currency")
+                            or base_cost.get("currency")
+                            or "USD",
+                        }
+                    )
+                if provider_backend:
+                    base_cost["provider_backend"] = provider_backend
+                if isinstance(request_id, str) and request_id:
+                    base_cost["provider_request_id"] = request_id
+                if base_cost:
+                    record["cost"] = base_cost
             if cancelled or record.get("cancel_requested"):
                 record["status"] = "cancelled"
                 record["error"] = {

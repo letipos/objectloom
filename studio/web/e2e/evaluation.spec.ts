@@ -211,6 +211,25 @@ test("annotation workspace, coordinate accuracy, evaluation and review", async (
   expect(zoomRef[0]).toBeCloseTo(0.35, 1);
   expect(zoomRef[2]).toBeCloseTo(0.65, 1);
 
+  // Editing coordinates on an existing draft updates that draft without
+  // approving it or mutating the other stored draft geometry.
+  const draftId = saved.id;
+  const draftPolygon = JSON.stringify(saved.reference_polygon);
+  const draftZoomPatch = JSON.stringify(saved.patches?.zoom_region);
+  await page.getByLabel("glaze candidate coordinate 1").fill("0.46");
+  await expect(page.getByTestId("annotation-status")).toHaveText("Draft");
+  const editedDraft = await waitForSavedAnnotation(
+    page,
+    runId,
+    (records) =>
+      records.length === 1 &&
+      Math.abs((records[0].patches?.glaze.candidate[0] ?? 0) - 0.46) < 1e-6,
+  );
+  expect(editedDraft.id).toBe(draftId);
+  expect(editedDraft.status).toBe("draft");
+  expect(JSON.stringify(editedDraft.reference_polygon)).toBe(draftPolygon);
+  expect(JSON.stringify(editedDraft.patches?.zoom_region)).toBe(draftZoomPatch);
+
   // Resize the browser viewport: overlay stays aligned to normalized coordinates.
   await page.setViewportSize({ width: 1100, height: 800 });
   const plane = page.locator('.annotation-plane[data-side="candidate"]');

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, Search, X, Image as ImageIcon } from "lucide-react";
+import { ArrowUpRight, Search, X, ImageOff } from "lucide-react";
 import {
   cover,
   engineLabel,
@@ -96,7 +96,12 @@ export function Gallery({
           {visible.map((r) => {
             const a = cover(r);
             return (
-              <button key={r.id} className="contact" onClick={() => select(r)}>
+              <button
+                key={r.id}
+                className="contact"
+                title={r.title}
+                onClick={() => select(r)}
+              >
                 <div className="contact-photo">
                   {a ? (
                     <Photo
@@ -107,7 +112,9 @@ export function Gallery({
                       loading="lazy"
                     />
                   ) : (
-                    <ImageIcon />
+                    <span className="image-missing">
+                      <ImageOff size={18} /> No preview recorded
+                    </span>
                   )}
                   <span className="open-image">
                     <ArrowUpRight size={16} />

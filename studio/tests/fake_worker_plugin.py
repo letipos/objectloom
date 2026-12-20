@@ -19,8 +19,10 @@ from PIL import Image, ImageDraw
 
 from objectloom.backends.base import BackendExecutionResult
 from objectloom.contracts import (
+    AuthenticationError,
     BackendCapabilities,
     BackendError,
+    CloudBackendError,
     CreativeRequest,
     SegmentationOutput,
 )
@@ -105,6 +107,7 @@ class FakeBackend:
         draw.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=accent)
         metadata = {
             "test_fixture": True,
+            "backend": "mflux-local",
             "bfl_key_present": "BFL_API_KEY" in os.environ,
             "hf_offline": os.environ.get("HF_HUB_OFFLINE"),
             "reference_count": len(request.references),
@@ -115,9 +118,98 @@ class FakeBackend:
             init_seconds=0.001,
             inference_seconds=round(time.perf_counter() - started, 4),
             cost={
-                "status": "test_fixture",
+                "status": "measured",
                 "estimated_usd": 0.0,
                 "direct_api_cost_usd": 0.0,
+                "currency": "USD",
+            },
+            metadata=metadata,
+        )
+
+
+class FakeCloudBackend:
+    def get_capabilities(self) -> BackendCapabilities:
+        return BackendCapabilities(
+            backend_name="bfl-api",
+            supported_models=("flux-3-image-klein",),
+            supports_text_to_image=True,
+            supports_reference_edit=True,
+            max_reference_images=10,
+            supported_quantizations=(),
+            default_model="flux-3-image-klein",
+            default_steps=16,
+            default_dimensions=(1024, 1024),
+            requires_dimensions_multiple_of=16,
+        )
+
+    def generate(
+        self,
+        request: CreativeRequest,
+        effective_prompt: str,
+        run_dir: Path,
+    ) -> BackendExecutionResult:
+        if not os.environ.get("BFL_API_KEY"):
+            raise AuthenticationError("BFL_API_KEY missing in cloud worker.")
+        if "AUTH_CLOUD_TEST" in effective_prompt:
+            raise AuthenticationError("Simulated BFL authentication failure.")
+        if "FAIL_CLOUD_TEST" in effective_prompt:
+            raise CloudBackendError(
+                "Simulated BFL cloud provider failure.",
+                request_id="req-cloud-test-fail",
+                cost={
+                    "status": "estimated",
+                    "provider_credits": None,
+                    "estimated_usd": 0.009,
+                    "reconciled_usd": None,
+                    "direct_api_cost_usd": 0.009,
+                    "economic_cost_usd": 0.009,
+                    "currency": "USD",
+                },
+            )
+        sleep_match = SLEEP.search(effective_prompt)
+        if sleep_match:
+            time.sleep(min(float(sleep_match.group(1)), 20.0))
+        started = time.perf_counter()
+        image = Image.new("RGB", (request.width, request.height), (120, 140, 150))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse(
+            [
+                request.width // 4,
+                request.height // 4,
+                3 * request.width // 4,
+                3 * request.height // 4,
+            ],
+            fill=(205, 180, 150),
+        )
+        metadata = {
+            "test_fixture": True,
+            "bfl_key_present": bool(os.environ.get("BFL_API_KEY")),
+            "backend": "bfl-api",
+            "request_id": f"req-cloud-test-{request.seed}",
+            "model": "flux-3-image-klein",
+            "is_reference_edit": bool(request.references),
+            "reference_count": len(request.references),
+            "upsampled_prompt": None,
+            "parameters": {
+                "width": request.width,
+                "height": request.height,
+                "steps": request.steps,
+                "seed": request.seed,
+                "image_count": len(request.references),
+            },
+        }
+        return BackendExecutionResult(
+            image=image,
+            model_name="flux-3-image-klein",
+            init_seconds=0.0,
+            inference_seconds=round(time.perf_counter() - started, 4),
+            cost={
+                "status": "measured",
+                "provider_credits": 0.8,
+                "estimated_usd": 0.008,
+                "reconciled_usd": None,
+                "direct_api_cost_usd": 0.008,
+                "economic_cost_usd": 0.008,
                 "currency": "USD",
             },
             metadata=metadata,
@@ -130,3 +222,7 @@ def create_segmenter() -> FakeSegmenter:
 
 def create_backend() -> FakeBackend:
     return FakeBackend()
+
+
+def create_cloud_backend() -> FakeCloudBackend:
+    return FakeCloudBackend()

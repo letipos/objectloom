@@ -436,6 +436,9 @@ export interface components {
              * @default 16
              */
             requires_dimensions_multiple_of: number;
+            pricing?: components["schemas"]["CloudPricing"] | null;
+            /** Disclosure */
+            disclosure?: string | null;
         };
         /** BackgroundOption */
         BackgroundOption: {
@@ -535,6 +538,48 @@ export interface components {
             alpha_defaults: {
                 [key: string]: number;
             };
+        };
+        /** CloudCostAuthorization */
+        CloudCostAuthorization: {
+            /**
+             * Provider
+             * @constant
+             */
+            provider: "bfl";
+            /**
+             * Acknowledged
+             * @default false
+             */
+            acknowledged: boolean;
+            /** Estimated Credits */
+            estimated_credits: number;
+            /** Estimated Usd */
+            estimated_usd: number;
+            /** Max Authorized Usd */
+            max_authorized_usd: number;
+            /**
+             * Reference Transfer Acknowledged
+             * @default false
+             */
+            reference_transfer_acknowledged: boolean;
+        };
+        /** CloudPricing */
+        CloudPricing: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Estimated Credits Per Image */
+            estimated_credits_per_image: number;
+            /** Estimated Usd Per Image */
+            estimated_usd_per_image: number;
+            /**
+             * Currency
+             * @default USD
+             */
+            currency: string;
+            /** Basis */
+            basis: string;
         };
         /** EvaluationAnnotationSnapshot */
         EvaluationAnnotationSnapshot: {
@@ -771,6 +816,7 @@ export interface components {
             /** Evaluation Id */
             evaluation_id?: string | null;
             error?: components["schemas"]["JobError"] | null;
+            cost?: components["schemas"]["JobCost"] | null;
             summary: components["schemas"]["JobSummary"];
         };
         /** GenerationRequest */
@@ -815,6 +861,7 @@ export interface components {
             shadow?: components["schemas"]["ShadowInput"];
             support_anchor?: components["schemas"]["SupportAnchorInput"] | null;
             alpha_policy?: components["schemas"]["AlphaPolicyInput"];
+            cloud_cost_authorization?: components["schemas"]["CloudCostAuthorization"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -897,6 +944,33 @@ export interface components {
             };
             /** Notes */
             notes?: string | null;
+        };
+        /** JobCost */
+        JobCost: {
+            /** Provider */
+            provider?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Estimated Credits */
+            estimated_credits?: number | null;
+            /** Estimated Usd */
+            estimated_usd?: number | null;
+            /** Max Authorized Usd */
+            max_authorized_usd?: number | null;
+            /** Reference Transfer Acknowledged */
+            reference_transfer_acknowledged?: boolean | null;
+            /** Actual Provider Credits */
+            actual_provider_credits?: number | null;
+            /** Actual Cost Usd */
+            actual_cost_usd?: number | null;
+            /** Reconciled Usd */
+            reconciled_usd?: number | null;
+            /** Currency */
+            currency?: string | null;
+            /** Provider Request Id */
+            provider_request_id?: string | null;
+            /** Provider Backend */
+            provider_backend?: string | null;
         };
         /** JobError */
         JobError: {
@@ -1051,6 +1125,18 @@ export interface components {
             scene_backend?: string | null;
             /** Background Origin Run Id */
             background_origin_run_id?: string | null;
+            /** Provider Request Id */
+            provider_request_id?: string | null;
+            /** Cost Status */
+            cost_status?: string | null;
+            /** Provider Credits */
+            provider_credits?: number | null;
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /** Opaque Coverage Of Image */
+            opaque_coverage_of_image?: number | null;
+            /** Opaque Coverage Of Nontransparent Mask */
+            opaque_coverage_of_nontransparent_mask?: number | null;
             /** Artifacts */
             artifacts?: components["schemas"]["Artifact"][];
         };

@@ -1,4 +1,7 @@
-# Objectloom Studio — M5.2 Local Generation Workflow
+# Objectloom Studio — M5 Local Studio and Controlled Cloud Execution
+
+**Status:** M5.1–M5.5 accepted and verified. This document preserves the M5.1–M5.4
+milestone notes and records the final M5.5 live acceptance evidence below.
 
 M5.1 (read-only archive and evidence workspaces) is preserved. M5.2 extends the
 same FastAPI adapter and React/Vite interface with a local-only generation
@@ -139,3 +142,77 @@ M5.4 offline pilot artifacts (ignored local archive `runs-smoke-m5.3/`):
 - Hybrid `20261220T124942329851Z-7d53ca8b-hybrid` evaluated as
   `20261220T162002807049Z-0d6348ee-evaluation` (same verified preservation and
   shared-mask control; human review null).
+
+
+## M5.5 Controlled BFL Cloud Execution and Final Integration
+
+Cloud execution is disabled by default. Operators opt in explicitly on the
+Studio server with `OBJECTLOOM_STUDIO_ALLOW_CLOUD=1` and a server-side
+`BFL_API_KEY`. If either is absent, `/api/v1/capabilities` reports cloud as
+disabled with a reason and generation submissions requesting cloud are rejected
+server-side (`403 cloud_disabled` or `503 cloud_unavailable`).
+
+- Creative cloud reference editing requires acknowledgement that selected
+  reference image(s) are transmitted to Black Forest Labs (BFL). Hybrid
+  generated-scene execution sends only the text scene prompt to BFL; the
+  product reference stays local for segmentation and composition.
+- Estimated cost before submission reuses the engine standard BFL pricing:
+  0.9 credits at USD 0.01 per credit = USD 0.009 per BFL image.
+- Every cloud submission requires an explicit `cloud_cost_authorization`
+  (provider `bfl`, acknowledged, matching estimate, an estimate-based USD
+  authorization threshold, and reference-transfer acknowledgement where
+  required). That threshold is an authorization precondition, not a
+  provider-enforced spending cap; the provider-reported cost is recorded after
+  submission. The UI resets authorization after submission so each job needs
+  fresh confirmation.
+- There is no silent fallback to local inference and no automatic retry of
+  billable submissions. Provider failures remain failed cloud jobs with
+  sanitized errors and retained failure provenance.
+- Provider-reported credits/USD (`cost`) and request IDs (`request_id`) are
+  retained in engine manifests and projected into Studio job/run records. A
+  generated Hybrid scene uses one BFL image; parent and child manifests refer to
+  the same cost and the Studio job reports it once (never summed).
+- Worker environment isolation passes `BFL_API_KEY` only to an explicitly
+  authorized cloud worker. Local workers and browsers never receive it; cloud
+  workers still disable `.env` loading and receive the credential only through
+  the supervisor-provided environment.
+- Automated cloud integration tests use only the deterministic fixture cloud
+  backend (no real BFL/paid API calls).
+- The approved Objectloom / The Field brand assets are preserved in the local
+  Studio build: `assets/brand/`, `studio/web/public/{field.svg,favicon.svg,
+  favicon-16.png,favicon-32.png}`, `scripts/generate_brand_assets.py`, and the
+  updated `studio/web/index.html`/wordmark reference.
+
+### Live BFL Cloud acceptance run (2026-12-20)
+
+One real, billable BFL submission was executed through the production Studio
+browser UI on loopback with explicit server opt-in, using separate ignored
+smoke archive `runs-smoke-m55-cloud/` and state `.studio-smoke-m55-cloud/`.
+No historical archive was modified and no credentials were exposed in browser
+responses, logs, manifests, state or screenshots.
+
+- Mode/model/resolution: Creative reference editing, `flux-3-image-klein`,
+  `768 × 1024`, seed `42`, steps `16`, reference `my-cup.jpg` (normalized
+  `1134 × 2016`) and the historical M2 limestone-studio prompt.
+- Run: `20261220T204801659181Z-896dcbe3-creative` (`output.png`, SHA-256
+  `7922d672cc0c1cb388dd9c53bc77e4f529b90bf79dbefe8bf8729fe5b7ac8afa`).
+- Job: `778d8dba256e49d093bac7b68e40617f`; exactly one provider submission,
+  no retries or fallback.
+- Provider request: `[provider request id redacted]`, backend `bfl-api`.
+- Timing: total wall clock `11.99 s` (job lifecycle `12.15 s`); submission
+  `3.134 s`, polling `7.183 s`, download `1.344 s`; provider-reported inference
+  duration `6.894 s`.
+- Cost: estimated `0.9` BFL credits / `USD 0.009`; provider-reported measured
+  `0.9` credits / `USD 0.009`. The authorization threshold was `USD 0.02`
+  (estimate-based authorization, not a provider-enforced spending cap).
+- Manifest and output integrity verified; `identity_review_status: not_reviewed`;
+  Studio automatically selected the completed run; Compare, Gallery and
+  Evidence integrated it with zero evaluations and zero annotations (no
+  fabricated evaluation or human review).
+
+Final verification: 232 engine tests, 47 Studio tests, 7 Playwright tests, Ruff,
+frontend lint/typecheck and production build passed. The production build emits
+an existing non-blocking Vite bundle-size warning (`500.28 kB > 500 kB`); it does
+not affect build success or runtime acceptance. Final cloud acceptance
+screenshots are retained locally in the ignored
+`studio/web/screenshots/m5-final-cloud/` directory.

@@ -1,13 +1,16 @@
-import { ImageOff, FileImage } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ImageOff, FileImage, LoaderCircle } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { img, type Run, cover } from "../data";
+
+type PhotoStatus = "loading" | "loaded" | "error";
 
 export function Photo({
   id,
   role,
   thumb = false,
   alt = "",
-  ...props
+  className,
+  loading,
 }: {
   id: string;
   role: string;
@@ -16,20 +19,63 @@ export function Photo({
   className?: string;
   loading?: "eager" | "lazy";
 }) {
-  const [failed, setFailed] = useState("");
   const url = img(id, role, thumb);
-  return failed === url ? (
-    <span className="image-error">
-      <ImageOff size={18} /> Image unavailable
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [state, setState] = useState<{ url: string; status: PhotoStatus }>({
+    url: "",
+    status: "loading",
+  });
+  useEffect(() => {
+    setState({ url, status: "loading" });
+  }, [url]);
+  // Cached or preloaded images can already be complete before React attaches
+  // the load listener; reconcile once the image element is mounted.
+  useEffect(() => {
+    if (state.url !== url || state.status !== "loading") return;
+    const element = imgRef.current;
+    if (element?.complete) {
+      setState({
+        url,
+        status: element.naturalWidth > 0 ? "loaded" : "error",
+      });
+    }
+  }, [state, url]);
+  const status = state.url === url ? state.status : "loading";
+  if (status === "error") {
+    return (
+      <span
+        className={"image-error photo-error " + (className ?? "")}
+        role="img"
+        aria-label={alt ? `${alt} failed to load` : "Image failed to load"}
+      >
+        <ImageOff size={18} /> Image failed to load
+      </span>
+    );
+  }
+  return (
+    <span
+      className={"photo photo-" + status + " " + (className ?? "")}
+      role={status === "loading" ? "status" : undefined}
+      aria-busy={status === "loading"}
+    >
+      {status === "loading" && (
+        <span className="photo-state">
+          <LoaderCircle size={16} />
+          <span>Loading image…</span>
+        </span>
+      )}
+      <img
+        ref={imgRef}
+        className="photo-img"
+        src={url}
+        alt={alt}
+        draggable={false}
+        loading={loading}
+        aria-hidden={status === "loading" ? true : undefined}
+        onLoad={() => setState({ url, status: "loaded" })}
+        onError={() => setState({ url, status: "error" })}
+      />
     </span>
-  ) : (
-    <img
-      {...props}
-      src={url}
-      alt={alt}
-      draggable={false}
-      onError={() => setFailed(url)}
-    />
   );
 }
 export function Thumb({ run }: { run: Run }) {
@@ -37,7 +83,14 @@ export function Thumb({ run }: { run: Run }) {
   return a ? (
     <Photo id={run.id} role={a.key} thumb loading="lazy" />
   ) : (
-    <FileImage size={18} />
+    <span
+      className="image-missing image-missing-compact"
+      role="img"
+      aria-label="No preview recorded"
+      title="No preview recorded"
+    >
+      <ImageOff size={16} />
+    </span>
   );
 }
 export function Section({

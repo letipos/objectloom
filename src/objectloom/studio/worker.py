@@ -39,24 +39,94 @@ def _load_plugin() -> Any | None:
     return module
 
 
-def _failed_background_run_id(run_dir: Path) -> str | None:
+def _read_manifest(run_dir: Path) -> dict[str, Any]:
     try:
-        manifest_path = run_dir / "manifest.json"
+        manifest_path = Path(run_dir) / "manifest.json"
         if not manifest_path.is_file() or manifest_path.is_symlink():
-            return None
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        source = manifest.get("background_source") or {}
-        value = source.get("creative_run_id")
-        return value if isinstance(value, str) and value else None
+            return {}
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except (OSError, ValueError, TypeError, AttributeError):
-        return None
+        return {}
+
+
+def _failed_background_run_id(run_dir: Path) -> str | None:
+    manifest = _read_manifest(run_dir)
+    source = manifest.get("background_source") or {}
+    value = source.get("creative_run_id")
+    return value if isinstance(value, str) and value else None
+
+
+def _manifest_provenance(
+    run_dir: Path,
+    background_run_id: str | None = None,
+    fallback_cost: Any = None,
+) -> dict[str, Any]:
+    """Read one non-duplicated cost record and provider request provenance.
+
+    For a generated Hybrid scene the parent manifest carries the child
+    background cost; the child manifest carries the BFL request ID. The two
+    are provenance views of the same single billable image, never summed.
+    """
+    parent = _read_manifest(run_dir)
+    child = (
+        _read_manifest(Path(run_dir).parent / background_run_id)
+        if background_run_id
+        else {}
+    )
+    parent_cost = parent.get("cost")
+    child_cost = child.get("cost")
+    if isinstance(parent_cost, dict):
+        cost: dict[str, Any] | None = dict(parent_cost)
+    elif isinstance(child_cost, dict):
+        cost = dict(child_cost)
+    elif isinstance(fallback_cost, dict):
+        cost = dict(fallback_cost)
+    else:
+        cost = None
+    parent_backend = (
+        parent.get("backend") if isinstance(parent.get("backend"), dict) else {}
+    )
+    child_backend = (
+        child.get("backend") if isinstance(child.get("backend"), dict) else {}
+    )
+    parent_meta = (
+        parent_backend.get("metadata")
+        if isinstance(parent_backend.get("metadata"), dict)
+        else {}
+    )
+    child_meta = (
+        child_backend.get("metadata")
+        if isinstance(child_backend.get("metadata"), dict)
+        else {}
+    )
+    request_id = parent_meta.get("request_id") or child_meta.get("request_id")
+    provider_backend = parent_meta.get("backend") or child_meta.get("backend")
+    return {
+        "cost": cost,
+        "provider_request_id": request_id if isinstance(request_id, str) else None,
+        "provider_backend": (
+            provider_backend if isinstance(provider_backend, str) else None
+        ),
+    }
 
 
 def execute(job_id: str, state_root: Path) -> dict[str, Any]:
+    work_dir = state_root / "work" / job_id
+    spec = json.loads((work_dir / "request.json").read_text(encoding="utf-8"))
+    runs_root = Path(spec["runs_root"])
+    mode = spec["mode"]
+    cloud_worker = spec.get("backend") == "cloud"
     # Change directory before importing engine modules that call load_dotenv(),
-    # and disable .env loading entirely: workers never receive credentials.
+    # and disable .env loading entirely: credentials only come from the
+    # supervisor-provided environment for an explicitly authorized cloud job.
     os.chdir(tempfile.gettempdir())
     for key in list(os.environ):
+        if key == "BFL_API_KEY":
+            if cloud_worker:
+                continue
+            os.environ.pop(key, None)
+            continue
         upper = key.upper()
         if any(
             marker in upper
@@ -81,17 +151,16 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
         SupportAnchor,
     )
 
-    work_dir = state_root / "work" / job_id
-    spec = json.loads((work_dir / "request.json").read_text(encoding="utf-8"))
-    runs_root = Path(spec["runs_root"])
-    mode = spec["mode"]
     plugin = _load_plugin()
     segmenter = None
     backend = None
     if plugin is not None:
         if hasattr(plugin, "create_segmenter"):
             segmenter = plugin.create_segmenter()
-        if hasattr(plugin, "create_backend"):
+        if cloud_worker:
+            if hasattr(plugin, "create_cloud_backend"):
+                backend = plugin.create_cloud_backend()
+        elif hasattr(plugin, "create_backend"):
             backend = plugin.create_backend()
 
     try:
@@ -114,10 +183,12 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
             from objectloom.pipeline import run_fidelity
 
             result = run_fidelity(request, segmenter)
+            provenance = _manifest_provenance(result.run_dir)
             return {
                 "status": "succeeded",
                 "run_id": result.run_id,
                 "background_run_id": None,
+                **provenance,
             }
 
         if mode == "creative":
@@ -147,10 +218,12 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
             from objectloom.creative_pipeline import run_creative
 
             result = run_creative(request, backend=backend)
+            provenance = _manifest_provenance(result.run_dir, None, result.cost)
             return {
                 "status": "succeeded",
                 "run_id": result.run_id,
                 "background_run_id": None,
+                **provenance,
             }
 
         if mode == "evaluation":
@@ -225,6 +298,9 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
                 "run_id": None,
                 "background_run_id": None,
                 "evaluation_id": evaluation_result.evaluation_id,
+                "cost": None,
+                "provider_request_id": None,
+                "provider_backend": None,
             }
 
         # Hybrid
@@ -294,25 +370,37 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
                 segmenter=segmenter,
                 creative_backend=backend if scene_brief is not None else None,
             )
+            provenance = _manifest_provenance(
+                result.run_dir, result.background_run_id, result.cost
+            )
             return {
                 "status": "succeeded",
                 "run_id": result.run_id,
                 "background_run_id": result.background_run_id,
+                **provenance,
             }
         raise RuntimeError("unknown generation mode")
     except RunFailedError as exc:
+        background_run_id = _failed_background_run_id(exc.run_dir)
+        provenance = _manifest_provenance(exc.run_dir, background_run_id)
         return {
             "status": "failed",
             "run_id": exc.run_id,
-            "background_run_id": _failed_background_run_id(exc.run_dir),
+            "background_run_id": background_run_id,
             "error": {"code": exc.error_code, "message": str(exc)},
+            **provenance,
         }
     except ObjectloomError as exc:
+        cost = dict(exc.cost) if isinstance(getattr(exc, "cost", None), dict) else None
+        request_id = getattr(exc, "request_id", None)
         return {
             "status": "failed",
             "run_id": None,
             "background_run_id": None,
             "error": {"code": exc.code, "message": str(exc)},
+            "cost": cost,
+            "provider_request_id": request_id if isinstance(request_id, str) else None,
+            "provider_backend": "bfl-api" if cost or request_id else None,
         }
 
 
