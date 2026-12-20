@@ -998,7 +998,7 @@ export function NewGeneration({ go, onGenerated }: Props) {
                         : "Generation cancelled"}
               </strong>
               <small>
-                {modeTitle[job.mode]}
+                {job.mode === "evaluation" ? "Evaluation" : modeTitle[job.mode]}
                 {job.summary.backend ? " · " + job.summary.backend : ""}
                 {job.status === "running" && elapsed != null
                   ? ` · Elapsed ${elapsed.toFixed(1)} s`

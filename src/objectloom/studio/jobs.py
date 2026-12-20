@@ -52,7 +52,9 @@ from .capabilities import (
 )
 from .catalog import historical_background
 from .errors import StudioError
+from .evaluation import build_evaluation_spec
 from .models import (
+    EvaluationJobRequest,
     GenerationJob,
     GenerationRequest,
     JobError,
@@ -977,13 +979,14 @@ class JobSupervisor:
             queue_position=position,
             run_id=record.get("run_id"),
             background_run_id=record.get("background_run_id"),
+            evaluation_id=record.get("evaluation_id"),
             error=JobError(**error) if isinstance(error, dict) else None,
             summary=JobSummary(**record["summary"]),
         )
 
     # ----- submission ---------------------------------------------------
     @staticmethod
-    def _payload_hash(request: GenerationRequest) -> str:
+    def _payload_hash(request: Any) -> str:
         canonical = json.dumps(
             request.model_dump(mode="json"),
             sort_keys=True,
@@ -996,10 +999,14 @@ class JobSupervisor:
         digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
         return self.idempotency_root / f"{digest}.json"
 
-    def submit(
-        self, request: GenerationRequest, idempotency_key: str | None
+    def _submit_common(
+        self,
+        *,
+        mode: str,
+        payload_hash: str,
+        idempotency_key: str | None,
+        spec_builder: Callable[[Path, str], tuple[dict[str, Any], JobSummary]],
     ) -> tuple[GenerationJob, bool]:
-        payload_hash = self._payload_hash(request)
         if idempotency_key is not None and not IDEMPOTENCY_KEY.fullmatch(
             idempotency_key
         ):
@@ -1056,9 +1063,7 @@ class JobSupervisor:
             work_dir = self.work_root / job_id
             work_dir.mkdir(parents=True, exist_ok=False)
             try:
-                spec, summary = build_job_spec(
-                    request, self.uploads, self.runs_root, work_dir, job_id
-                )
+                spec, summary = spec_builder(work_dir, job_id)
                 write_json_atomic(work_dir / "request.json", spec)
             except Exception:
                 self._cleanup_work(job_id)
@@ -1066,12 +1071,13 @@ class JobSupervisor:
             record: dict[str, Any] = {
                 "id": job_id,
                 "status": "queued",
-                "mode": request.mode,
+                "mode": mode,
                 "created_at": _utc_text(),
                 "started_at": None,
                 "finished_at": None,
                 "run_id": None,
                 "background_run_id": None,
+                "evaluation_id": None,
                 "error": None,
                 "pid": None,
                 "pgid": None,
@@ -1091,6 +1097,34 @@ class JobSupervisor:
                 )
             self._condition.notify_all()
             return self._public(record), True
+
+    def submit(
+        self, request: GenerationRequest, idempotency_key: str | None
+    ) -> tuple[GenerationJob, bool]:
+        return self._submit_common(
+            mode=request.mode,
+            payload_hash=self._payload_hash(request),
+            idempotency_key=idempotency_key,
+            spec_builder=lambda work_dir, job_id: build_job_spec(
+                request, self.uploads, self.runs_root, work_dir, job_id
+            ),
+        )
+
+    def submit_evaluation(
+        self, request: EvaluationJobRequest, idempotency_key: str | None
+    ) -> tuple[GenerationJob, bool]:
+        return self._submit_common(
+            mode="evaluation",
+            payload_hash=self._payload_hash(request),
+            idempotency_key=idempotency_key,
+            spec_builder=lambda work_dir, job_id: build_evaluation_spec(
+                request,
+                self.runs_root,
+                self.state_root,
+                work_dir,
+                job_id,
+            ),
+        )
 
     def get(self, job_id: str) -> GenerationJob:
         self.ensure_started()
@@ -1351,7 +1385,21 @@ class JobSupervisor:
                 }
             elif result is not None and result.get("status") == "succeeded":
                 run_id = result.get("run_id")
-                if isinstance(run_id, str) and run_id:
+                evaluation_id = result.get("evaluation_id")
+                if isinstance(evaluation_id, str) and evaluation_id:
+                    record["status"] = "succeeded"
+                    record["evaluation_id"] = evaluation_id
+                    record["run_id"] = (
+                        run_id if isinstance(run_id, str) and run_id else None
+                    )
+                    background_run_id = result.get("background_run_id")
+                    record["background_run_id"] = (
+                        background_run_id
+                        if isinstance(background_run_id, str) and background_run_id
+                        else None
+                    )
+                    record["error"] = None
+                elif isinstance(run_id, str) and run_id:
                     record["status"] = "succeeded"
                     record["run_id"] = run_id
                     background_run_id = result.get("background_run_id")

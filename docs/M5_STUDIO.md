@@ -95,3 +95,47 @@ optional `quantization` and `background_run_id` fields.
 - `npm --prefix studio/web run e2e` — Playwright browser workflows against the
   built frontend and the same test backend; screenshots are written to
   `studio/web/screenshots/`.
+
+
+## M5.4 Interactive Evaluation Workspace
+
+The Evidence workspace now integrates the M4 evaluator without reimplementing
+metrics in TypeScript:
+
+- `GET /api/v1/runs/{run_id}/evaluation-context` resolves a successful candidate
+  output and its normalized reference artifact(s), original upload metadata,
+  existing evidence, image-specific annotations and effective-mask availability.
+- `GET/POST/PUT/DELETE /api/v1/annotations` manages safely ID'd annotation drafts
+  and explicitly approved records bound to exact candidate/reference hashes,
+  dimensions and run ID. Existing bindings are immutable; another image requires
+  a new annotation record.
+- `POST /api/v1/evaluations` validates bindings and optional explicit human
+  review, then executes the existing `evaluate_run` entry point inside the
+  isolated supervised evaluation worker. Evaluation records remain append-only.
+- `GET /api/v1/evaluations/{evaluation_id}` returns safe evaluation details
+  (metrics with definitions/applicability/limitations, annotation snapshot,
+  preservation invariant, overlays and human-review validity).
+- Annotation geometry limits: up to 128 outer vertices, 8 holes of up to 64
+  vertices, 12 named material regions; normalized coordinates in `[0,1]` are
+  validated and rendered via the existing M4 polygon mask renderer. Fidelity and
+  Hybrid evaluations without regions use the effective engine mask as a
+  `shared_mask_control`, not an independent geometry measurement.
+- Human review records are always created as new candidate-bound evaluation
+  records with `review_type: human_expert`, server timestamp and hashes. Reviewer
+  identity is required, failure reason is required for unacceptable identity
+  change, nullable decisions stay unreviewed, and missing feature ratings default
+  to `unreviewed`. AI observations and fixture reviews never count as human
+  assessments.
+
+M5.4 offline pilot artifacts (ignored local archive `runs-smoke-m5.3/`):
+- Creative `20261220T124754991289Z-2ce8aa6c-creative` evaluated as
+  `20261220T162000695352Z-03c29dd6-evaluation` with new draft annotation
+  `19215e0a508a447a8dd207ff14153a17` (3 regions, CIEDE2000/texture draft metrics,
+  human review null).
+- Fidelity `20261220T124933169665Z-6849c213-fidelity` evaluated as
+  `20261220T162001637809Z-ac4ac2e3-evaluation` (verified preservation 461,525
+  opaque pixels / 0 mismatches; shared-mask control; region metrics unavailable;
+  human review null).
+- Hybrid `20261220T124942329851Z-7d53ca8b-hybrid` evaluated as
+  `20261220T162002807049Z-0d6348ee-evaluation` (same verified preservation and
+  shared-mask control; human review null).

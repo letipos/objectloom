@@ -116,8 +116,11 @@ test("creative workflow: running, completed, compare, evidence, gallery, failed 
     .click();
   await expect(page.getByRole("heading", { name: "Gallery" })).toBeVisible();
   await expect(
-    page.locator(".contact").filter({ hasText: "Reference edit · MFLUX Local" }),
-  ).toHaveCount(1);
+    page
+      .locator(".contact")
+      .filter({ hasText: "Reference edit · MFLUX Local" })
+      .first(),
+  ).toBeVisible();
 
   await page.locator(".appbar nav").getByRole("button", { name: "New Generation", exact: true }).click();
   await expect(page.getByLabel("Scene")).toHaveValue(

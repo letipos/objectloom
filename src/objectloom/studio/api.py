@@ -27,10 +27,20 @@ from .catalog import (
     thumbnail,
 )
 from .errors import StudioError
+from .evaluation import (
+    AnnotationStore,
+    evaluation_detail,
+    resolve_candidate_snapshot,
+)
 from .jobs import JobSupervisor
 from .models import (
+    AnnotationDraftRequest,
+    AnnotationRecord,
     BackgroundOption,
     Capabilities,
+    EvaluationContext,
+    EvaluationDetail,
+    EvaluationJobRequest,
     Evidence,
     GenerationJob,
     GenerationRequest,
@@ -78,6 +88,7 @@ def create_app(
         else (runs_root / ".studio").resolve()
     )
     uploads = UploadStore(state_root)
+    annotations = AnnotationStore(state_root)
     supervisor = JobSupervisor(
         runs_root,
         state_root,
@@ -103,6 +114,7 @@ def create_app(
     )
     app.state.supervisor = supervisor
     app.state.uploads = uploads
+    app.state.annotations = annotations
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"]
     )
@@ -219,6 +231,59 @@ def create_app(
             media_type=media_type,
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.get(
+        "/api/v1/runs/{run_id}/evaluation-context",
+        response_model=EvaluationContext,
+    )
+    def evaluation_context(run_id: str) -> EvaluationContext:
+        return resolve_candidate_snapshot(runs_root, state_root, run_id).context
+
+    @app.get("/api/v1/evaluations/{evaluation_id}", response_model=EvaluationDetail)
+    def get_evaluation(evaluation_id: str) -> EvaluationDetail:
+        try:
+            return evaluation_detail(runs_root, evaluation_id)
+        except BAD_RECORD:
+            raise HTTPException(404, "Evaluation unavailable") from None
+
+    @app.get(
+        "/api/v1/runs/{run_id}/annotations",
+        response_model=list[AnnotationRecord],
+    )
+    def list_annotations(run_id: str) -> list[AnnotationRecord]:
+        if not SAFE_ID.fullmatch(run_id):
+            raise StudioError("invalid_input", "Run identifier is invalid.", 400)
+        return annotations.list_for_run(run_id)
+
+    @app.post("/api/v1/annotations", response_model=AnnotationRecord, status_code=201)
+    def create_annotation(request: AnnotationDraftRequest) -> AnnotationRecord:
+        return annotations.create(request, runs_root)
+
+    @app.put(
+        "/api/v1/annotations/{annotation_id}",
+        response_model=AnnotationRecord,
+    )
+    def update_annotation(
+        annotation_id: str, request: AnnotationDraftRequest
+    ) -> AnnotationRecord:
+        return annotations.update(annotation_id, request, runs_root)
+
+    @app.delete("/api/v1/annotations/{annotation_id}", status_code=204)
+    def delete_annotation(annotation_id: str) -> Response:
+        annotations.delete(annotation_id)
+        return Response(status_code=204)
+
+    @app.post("/api/v1/evaluations", response_model=GenerationJob, status_code=201)
+    async def evaluate(
+        request: EvaluationJobRequest,
+        response: Response,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> GenerationJob:
+        job, created = await run_in_threadpool(
+            supervisor.submit_evaluation, request, idempotency_key
+        )
+        response.status_code = 201 if created else 200
+        return job
 
     @app.post("/api/v1/generations", response_model=GenerationJob, status_code=201)
     async def generate(

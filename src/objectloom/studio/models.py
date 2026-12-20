@@ -6,7 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Kind = Literal["creative", "hybrid", "fidelity", "evaluation", "legacy", "unknown"]
 Mode = Literal["fidelity", "creative", "hybrid"]
+JobMode = Literal["fidelity", "creative", "hybrid", "evaluation"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+AnnotationStatus = Literal["draft", "approved"]
 
 
 class Artifact(BaseModel):
@@ -45,6 +47,9 @@ class Metric(BaseModel):
     method: str
     status: str
     limitation: str | None = None
+    definition: str | None = None
+    applicability: str | None = None
+    details: dict[str, Any] | None = None
 
 
 class Evidence(BaseModel):
@@ -193,7 +198,7 @@ class JobError(BaseModel):
 
 
 class JobSummary(BaseModel):
-    mode: Mode
+    mode: JobMode
     backend: str | None = None
     model: str | None = None
     quantization: str | None = None
@@ -205,12 +210,13 @@ class JobSummary(BaseModel):
     reference_names: list[str] = Field(default_factory=list)
     background: str | None = None
     shadow_enabled: bool | None = None
+    candidate_run_id: str | None = None
 
 
 class GenerationJob(BaseModel):
     id: str
     status: JobStatus
-    mode: Mode
+    mode: JobMode
     created_at: str
     started_at: str | None = None
     finished_at: str | None = None
@@ -218,5 +224,190 @@ class GenerationJob(BaseModel):
     queue_position: int | None = None
     run_id: str | None = None
     background_run_id: str | None = None
+    evaluation_id: str | None = None
     error: JobError | None = None
     summary: JobSummary
+
+
+class PolygonGeometry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    outer: list[list[float]]
+    holes: list[list[list[float]]] = Field(default_factory=list)
+
+
+class PatchPair(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reference: list[float]
+    candidate: list[float]
+
+
+class AnnotationDraftRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_run_id: str = Field(min_length=1, max_length=200)
+    reference_artifact_key: str = Field(min_length=1, max_length=64)
+    reference_sha256: str = Field(min_length=64, max_length=64)
+    reference_size: list[int] = Field(min_length=2, max_length=2)
+    candidate_sha256: str = Field(min_length=64, max_length=64)
+    candidate_size: list[int] = Field(min_length=2, max_length=2)
+    status: AnnotationStatus = "draft"
+    same_viewpoint: bool = True
+    reference_polygon: PolygonGeometry | None = None
+    candidate_polygon: PolygonGeometry | None = None
+    patches: dict[str, PatchPair] = Field(default_factory=dict)
+
+
+class AnnotationRecord(BaseModel):
+    id: str
+    candidate_run_id: str
+    reference_artifact_key: str
+    reference_sha256: str
+    reference_size: list[int]
+    candidate_sha256: str
+    candidate_size: list[int]
+    status: AnnotationStatus
+    same_viewpoint: bool
+    reference_polygon: PolygonGeometry | None = None
+    candidate_polygon: PolygonGeometry | None = None
+    patches: dict[str, PatchPair] = Field(default_factory=dict)
+    feature_checklist: list[str] = Field(default_factory=list)
+    created_at: str
+    updated_at: str
+
+
+class ReferenceOption(BaseModel):
+    artifact_key: str
+    artifact_file_name: str
+    artifact_sha256: str
+    width: int
+    height: int
+    source: Literal["normalized_artifact"] = "normalized_artifact"
+    original_input_file_name: str | None = None
+    original_input_sha256: str | None = None
+    original_size: list[int] | None = None
+    original_mode: str | None = None
+    supported: bool = True
+    unsupported_reason: str | None = None
+
+
+class CandidateOutput(BaseModel):
+    artifact_key: str
+    file_name: str
+    sha256: str
+    width: int
+    height: int
+
+
+class EvaluationContext(BaseModel):
+    run_id: str
+    kind: Kind
+    title: str
+    status: str
+    output: CandidateOutput
+    references: list[ReferenceOption] = Field(default_factory=list)
+    evaluations: list[Evidence] = Field(default_factory=list)
+    annotations: list[AnnotationRecord] = Field(default_factory=list)
+    feature_checklist: list[str] = Field(default_factory=list)
+    effective_mask_available: bool = False
+    mask_control_note: str | None = None
+    has_reference: bool = True
+    reference_note: str | None = None
+
+
+class FeatureRatingInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["unreviewed", "observed", "missing", "changed", "uncertain"] = (
+        "unreviewed"
+    )
+    evidence: str = Field(default="", max_length=500)
+
+
+class HumanReviewInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rater_id: str = Field(min_length=1, max_length=120)
+    geometry: int | None = Field(default=None, ge=1, le=5)
+    color: int | None = Field(default=None, ge=1, le=5)
+    texture: int | None = Field(default=None, ge=1, le=5)
+    distinctive_details: int | None = Field(default=None, ge=1, le=5)
+    creative_adherence: int | None = Field(default=None, ge=1, le=5)
+    photorealism: int | None = Field(default=None, ge=1, le=5)
+    unacceptable_identity_change: bool | None = None
+    identity_failure_reason: str = Field(default="", max_length=2000)
+    feature_ratings: dict[str, FeatureRatingInput] = Field(default_factory=dict)
+    notes: str = Field(default="", max_length=4000)
+
+
+class EvaluationJobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_run_id: str = Field(min_length=1, max_length=200)
+    reference_artifact_key: str = Field(min_length=1, max_length=64)
+    reference_sha256: str = Field(min_length=64, max_length=64)
+    candidate_sha256: str = Field(min_length=64, max_length=64)
+    annotation_id: str | None = None
+    human_review: HumanReviewInput | None = None
+
+
+class HumanReviewRecord(BaseModel):
+    rater_id: str | None = None
+    timestamp_utc: str | None = None
+    review_type: str | None = None
+    candidate_sha256: str | None = None
+    candidate_run_id: str | None = None
+    geometry: int | None = None
+    color: int | None = None
+    texture: int | None = None
+    distinctive_details: int | None = None
+    creative_adherence: int | None = None
+    photorealism: int | None = None
+    unacceptable_identity_change: bool | None = None
+    identity_failure_reason: str | None = None
+    feature_ratings: dict[str, dict[str, str]] = Field(default_factory=dict)
+    notes: str | None = None
+
+
+class EvaluationAnnotationSnapshot(BaseModel):
+    annotation_id: str | None = None
+    mask_status: str | None = None
+    patches_status: str | None = None
+    same_viewpoint: bool | None = None
+    reference_sha256: str | None = None
+    reference_size: list[int] | None = None
+    candidate_sha256: str | None = None
+    candidate_size: list[int] | None = None
+    candidate_run_id: str | None = None
+    reference_polygon: dict[str, Any] | None = None
+    candidate_polygon: dict[str, Any] | None = None
+    patches: dict[str, Any] = Field(default_factory=dict)
+    feature_checklist: list[str] = Field(default_factory=list)
+
+
+class EvaluationImageInfo(BaseModel):
+    run_id: str | None = None
+    kind: str | None = None
+    file_name: str | None = None
+    sha256: str | None = None
+    size: list[int] | None = None
+    original_mode: str | None = None
+    color_policy: str | None = None
+
+
+class EvaluationDetail(BaseModel):
+    id: str
+    status: str
+    started_at: str | None = None
+    finished_at: str | None = None
+    candidate: EvaluationImageInfo
+    reference: EvaluationImageInfo
+    annotations: EvaluationAnnotationSnapshot | None = None
+    metrics: list[Metric] = Field(default_factory=list)
+    human_review: HumanReviewRecord | None = None
+    human_review_valid: bool = False
+    verified_preservation: dict[str, Any] | None = None
+    binding: Literal["matched", "unavailable", "mismatch"] = "unavailable"
+    annotations_binding: Literal["bound", "partial", "mismatch", "missing"] = "missing"
+    overlays: list[str] = Field(default_factory=list)

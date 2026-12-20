@@ -85,6 +85,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/evaluation-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evaluation Context */
+        get: operations["evaluation_context_api_v1_runs__run_id__evaluation_context_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evaluations/{evaluation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Evaluation */
+        get: operations["get_evaluation_api_v1_evaluations__evaluation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Annotations */
+        get: operations["list_annotations_api_v1_runs__run_id__annotations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Annotation */
+        post: operations["create_annotation_api_v1_annotations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/annotations/{annotation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Annotation */
+        put: operations["update_annotation_api_v1_annotations__annotation_id__put"];
+        post?: never;
+        /** Delete Annotation */
+        delete: operations["delete_annotation_api_v1_annotations__annotation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate */
+        post: operations["evaluate_api_v1_evaluations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/generations": {
         parameters: {
             query?: never;
@@ -204,6 +307,74 @@ export interface components {
              */
             transparent_threshold: number;
         };
+        /** AnnotationDraftRequest */
+        AnnotationDraftRequest: {
+            /** Candidate Run Id */
+            candidate_run_id: string;
+            /** Reference Artifact Key */
+            reference_artifact_key: string;
+            /** Reference Sha256 */
+            reference_sha256: string;
+            /** Reference Size */
+            reference_size: number[];
+            /** Candidate Sha256 */
+            candidate_sha256: string;
+            /** Candidate Size */
+            candidate_size: number[];
+            /**
+             * Status
+             * @default draft
+             * @enum {string}
+             */
+            status: "draft" | "approved";
+            /**
+             * Same Viewpoint
+             * @default true
+             */
+            same_viewpoint: boolean;
+            reference_polygon?: components["schemas"]["PolygonGeometry"] | null;
+            candidate_polygon?: components["schemas"]["PolygonGeometry"] | null;
+            /** Patches */
+            patches?: {
+                [key: string]: components["schemas"]["PatchPair"];
+            };
+        };
+        /** AnnotationRecord */
+        AnnotationRecord: {
+            /** Id */
+            id: string;
+            /** Candidate Run Id */
+            candidate_run_id: string;
+            /** Reference Artifact Key */
+            reference_artifact_key: string;
+            /** Reference Sha256 */
+            reference_sha256: string;
+            /** Reference Size */
+            reference_size: number[];
+            /** Candidate Sha256 */
+            candidate_sha256: string;
+            /** Candidate Size */
+            candidate_size: number[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "approved";
+            /** Same Viewpoint */
+            same_viewpoint: boolean;
+            reference_polygon?: components["schemas"]["PolygonGeometry"] | null;
+            candidate_polygon?: components["schemas"]["PolygonGeometry"] | null;
+            /** Patches */
+            patches?: {
+                [key: string]: components["schemas"]["PatchPair"];
+            };
+            /** Feature Checklist */
+            feature_checklist?: string[];
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+        };
         /** Artifact */
         Artifact: {
             /** Key */
@@ -313,6 +484,19 @@ export interface components {
             /** Raw Prompt */
             raw_prompt?: string | null;
         };
+        /** CandidateOutput */
+        CandidateOutput: {
+            /** Artifact Key */
+            artifact_key: string;
+            /** File Name */
+            file_name: string;
+            /** Sha256 */
+            sha256: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+        };
         /** Capabilities */
         Capabilities: {
             /** Modes */
@@ -351,6 +535,149 @@ export interface components {
             alpha_defaults: {
                 [key: string]: number;
             };
+        };
+        /** EvaluationAnnotationSnapshot */
+        EvaluationAnnotationSnapshot: {
+            /** Annotation Id */
+            annotation_id?: string | null;
+            /** Mask Status */
+            mask_status?: string | null;
+            /** Patches Status */
+            patches_status?: string | null;
+            /** Same Viewpoint */
+            same_viewpoint?: boolean | null;
+            /** Reference Sha256 */
+            reference_sha256?: string | null;
+            /** Reference Size */
+            reference_size?: number[] | null;
+            /** Candidate Sha256 */
+            candidate_sha256?: string | null;
+            /** Candidate Size */
+            candidate_size?: number[] | null;
+            /** Candidate Run Id */
+            candidate_run_id?: string | null;
+            /** Reference Polygon */
+            reference_polygon?: {
+                [key: string]: unknown;
+            } | null;
+            /** Candidate Polygon */
+            candidate_polygon?: {
+                [key: string]: unknown;
+            } | null;
+            /** Patches */
+            patches?: {
+                [key: string]: unknown;
+            };
+            /** Feature Checklist */
+            feature_checklist?: string[];
+        };
+        /** EvaluationContext */
+        EvaluationContext: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "creative" | "hybrid" | "fidelity" | "evaluation" | "legacy" | "unknown";
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+            output: components["schemas"]["CandidateOutput"];
+            /** References */
+            references?: components["schemas"]["ReferenceOption"][];
+            /** Evaluations */
+            evaluations?: components["schemas"]["Evidence"][];
+            /** Annotations */
+            annotations?: components["schemas"]["AnnotationRecord"][];
+            /** Feature Checklist */
+            feature_checklist?: string[];
+            /**
+             * Effective Mask Available
+             * @default false
+             */
+            effective_mask_available: boolean;
+            /** Mask Control Note */
+            mask_control_note?: string | null;
+            /**
+             * Has Reference
+             * @default true
+             */
+            has_reference: boolean;
+            /** Reference Note */
+            reference_note?: string | null;
+        };
+        /** EvaluationDetail */
+        EvaluationDetail: {
+            /** Id */
+            id: string;
+            /** Status */
+            status: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            candidate: components["schemas"]["EvaluationImageInfo"];
+            reference: components["schemas"]["EvaluationImageInfo"];
+            annotations?: components["schemas"]["EvaluationAnnotationSnapshot"] | null;
+            /** Metrics */
+            metrics?: components["schemas"]["Metric"][];
+            human_review?: components["schemas"]["HumanReviewRecord"] | null;
+            /**
+             * Human Review Valid
+             * @default false
+             */
+            human_review_valid: boolean;
+            /** Verified Preservation */
+            verified_preservation?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Binding
+             * @default unavailable
+             * @enum {string}
+             */
+            binding: "matched" | "unavailable" | "mismatch";
+            /**
+             * Annotations Binding
+             * @default missing
+             * @enum {string}
+             */
+            annotations_binding: "bound" | "partial" | "mismatch" | "missing";
+            /** Overlays */
+            overlays?: string[];
+        };
+        /** EvaluationImageInfo */
+        EvaluationImageInfo: {
+            /** Run Id */
+            run_id?: string | null;
+            /** Kind */
+            kind?: string | null;
+            /** File Name */
+            file_name?: string | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Size */
+            size?: number[] | null;
+            /** Original Mode */
+            original_mode?: string | null;
+            /** Color Policy */
+            color_policy?: string | null;
+        };
+        /** EvaluationJobRequest */
+        EvaluationJobRequest: {
+            /** Candidate Run Id */
+            candidate_run_id: string;
+            /** Reference Artifact Key */
+            reference_artifact_key: string;
+            /** Reference Sha256 */
+            reference_sha256: string;
+            /** Candidate Sha256 */
+            candidate_sha256: string;
+            /** Annotation Id */
+            annotation_id?: string | null;
+            human_review?: components["schemas"]["HumanReviewInput"] | null;
         };
         /** Evidence */
         Evidence: {
@@ -399,6 +726,20 @@ export interface components {
             /** Overlays */
             overlays: string[];
         };
+        /** FeatureRatingInput */
+        FeatureRatingInput: {
+            /**
+             * Status
+             * @default unreviewed
+             * @enum {string}
+             */
+            status: "unreviewed" | "observed" | "missing" | "changed" | "uncertain";
+            /**
+             * Evidence
+             * @default
+             */
+            evidence: string;
+        };
         /** GenerationJob */
         GenerationJob: {
             /** Id */
@@ -412,7 +753,7 @@ export interface components {
              * Mode
              * @enum {string}
              */
-            mode: "fidelity" | "creative" | "hybrid";
+            mode: "fidelity" | "creative" | "hybrid" | "evaluation";
             /** Created At */
             created_at: string;
             /** Started At */
@@ -427,6 +768,8 @@ export interface components {
             run_id?: string | null;
             /** Background Run Id */
             background_run_id?: string | null;
+            /** Evaluation Id */
+            evaluation_id?: string | null;
             error?: components["schemas"]["JobError"] | null;
             summary: components["schemas"]["JobSummary"];
         };
@@ -485,6 +828,76 @@ export interface components {
             /** Artifact Key */
             artifact_key: string;
         };
+        /** HumanReviewInput */
+        HumanReviewInput: {
+            /** Rater Id */
+            rater_id: string;
+            /** Geometry */
+            geometry?: number | null;
+            /** Color */
+            color?: number | null;
+            /** Texture */
+            texture?: number | null;
+            /** Distinctive Details */
+            distinctive_details?: number | null;
+            /** Creative Adherence */
+            creative_adherence?: number | null;
+            /** Photorealism */
+            photorealism?: number | null;
+            /** Unacceptable Identity Change */
+            unacceptable_identity_change?: boolean | null;
+            /**
+             * Identity Failure Reason
+             * @default
+             */
+            identity_failure_reason: string;
+            /** Feature Ratings */
+            feature_ratings?: {
+                [key: string]: components["schemas"]["FeatureRatingInput"];
+            };
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+        };
+        /** HumanReviewRecord */
+        HumanReviewRecord: {
+            /** Rater Id */
+            rater_id?: string | null;
+            /** Timestamp Utc */
+            timestamp_utc?: string | null;
+            /** Review Type */
+            review_type?: string | null;
+            /** Candidate Sha256 */
+            candidate_sha256?: string | null;
+            /** Candidate Run Id */
+            candidate_run_id?: string | null;
+            /** Geometry */
+            geometry?: number | null;
+            /** Color */
+            color?: number | null;
+            /** Texture */
+            texture?: number | null;
+            /** Distinctive Details */
+            distinctive_details?: number | null;
+            /** Creative Adherence */
+            creative_adherence?: number | null;
+            /** Photorealism */
+            photorealism?: number | null;
+            /** Unacceptable Identity Change */
+            unacceptable_identity_change?: boolean | null;
+            /** Identity Failure Reason */
+            identity_failure_reason?: string | null;
+            /** Feature Ratings */
+            feature_ratings?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            /** Notes */
+            notes?: string | null;
+        };
         /** JobError */
         JobError: {
             /** Code */
@@ -498,7 +911,7 @@ export interface components {
              * Mode
              * @enum {string}
              */
-            mode: "fidelity" | "creative" | "hybrid";
+            mode: "fidelity" | "creative" | "hybrid" | "evaluation";
             /** Backend */
             backend?: string | null;
             /** Model */
@@ -521,6 +934,8 @@ export interface components {
             background?: string | null;
             /** Shadow Enabled */
             shadow_enabled?: boolean | null;
+            /** Candidate Run Id */
+            candidate_run_id?: string | null;
         };
         /** Metric */
         Metric: {
@@ -536,6 +951,62 @@ export interface components {
             status: string;
             /** Limitation */
             limitation?: string | null;
+            /** Definition */
+            definition?: string | null;
+            /** Applicability */
+            applicability?: string | null;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** PatchPair */
+        PatchPair: {
+            /** Reference */
+            reference: number[];
+            /** Candidate */
+            candidate: number[];
+        };
+        /** PolygonGeometry */
+        PolygonGeometry: {
+            /** Outer */
+            outer: number[][];
+            /** Holes */
+            holes?: number[][][];
+        };
+        /** ReferenceOption */
+        ReferenceOption: {
+            /** Artifact Key */
+            artifact_key: string;
+            /** Artifact File Name */
+            artifact_file_name: string;
+            /** Artifact Sha256 */
+            artifact_sha256: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /**
+             * Source
+             * @default normalized_artifact
+             * @constant
+             */
+            source: "normalized_artifact";
+            /** Original Input File Name */
+            original_input_file_name?: string | null;
+            /** Original Input Sha256 */
+            original_input_sha256?: string | null;
+            /** Original Size */
+            original_size?: number[] | null;
+            /** Original Mode */
+            original_mode?: string | null;
+            /**
+             * Supported
+             * @default true
+             */
+            supported: boolean;
+            /** Unsupported Reason */
+            unsupported_reason?: string | null;
         };
         /** Run */
         Run: {
@@ -779,6 +1250,231 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluation_context_api_v1_runs__run_id__evaluation_context_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationContext"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_evaluation_api_v1_evaluations__evaluation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                evaluation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_annotations_api_v1_runs__run_id__annotations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationRecord"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_annotation_api_v1_annotations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_annotation_api_v1_annotations__annotation_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_annotation_api_v1_annotations__annotation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluate_api_v1_evaluations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluationJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationJob"];
                 };
             };
             /** @description Validation Error */

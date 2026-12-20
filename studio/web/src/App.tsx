@@ -68,13 +68,17 @@ export default function App() {
     location.hash = params.toString();
     setRail(false);
   }
-  async function handleGenerated(runId: string) {
+  async function refreshRuns() {
     try {
       const data = await read<Run[]>("runs", new AbortController().signal);
       setAll(data);
+      return data;
     } catch {
-      // The Studio route still opens the new run ID; reconnect can refresh.
+      return null;
     }
+  }
+  async function handleGenerated(runId: string) {
+    await refreshRuns();
     go("Studio", runId);
   }
   const view = loc.view;
@@ -181,7 +185,7 @@ export default function App() {
                 images.
               </Empty>
             ) : view === "Evidence" ? (
-              <Evidence key={run.id} run={run} />
+              <Evidence key={run.id} run={run} onRunsChanged={refreshRuns} />
             ) : view === "Compare" ? (
               <Compare key={run.id} run={run} />
             ) : legacy ? (

@@ -24,7 +24,7 @@ src/objectloom/
 ├── hybrid_pipeline.py      # Scene generation and exact composition
 ├── backends/               # base, bfl and mflux
 ├── imaging.py, compose.py  # Normalization, background fit, alpha composition
-├── studio/                 # M5.2 local FastAPI adapter, uploads and supervised generation jobs
+├── studio/                 # M5.4 local FastAPI adapter, supervised jobs and evaluation workspace
 ├── segmentation.py         # Cached BiRefNet via CPU rembg
 ├── shadow.py, verify.py    # Contact shadows and post-save pixel verification
 ├── runstore.py             # Exclusive artifacts and atomic manifests
@@ -128,9 +128,9 @@ When inspecting, generating, or benchmarking evaluation runs:
 - **M2 (Creative Mode)**: Accepted & verified.
 - **M3 (Hybrid Mode)**: Accepted & verified.
 - **M4 (Evaluation Engine)**: Accepted & verified.
-- **M5 (Objectloom Studio)**: **M5.2 local generation workflow.**
+- **M5 (Objectloom Studio)**: **M5.4 interactive evaluation workflow.**
   - **M5.1**: Read-only archive/evidence browser, visually accepted.
   - **M5.2**: New Generation workspace for Fidelity, Creative and Hybrid modes with uploads, ordered references, historical backgrounds, structured/raw briefs, advanced contract-driven parameters, Hybrid shadow controls and preserved drafts.
-  - **Execution**: Supervised isolated worker subprocess; one active job, bounded atomic FIFO queue, idempotent submissions, cancellation, timeout, sanitized errors, orphan-process recovery and parent/child provenance. Cross-process locks enforce exclusive execution ownership across multiple Studio server instances. No fabricated percentage progress.
-  - **Policy**: Local inference only in this stage. Cloud execution is rejected server-side (including nested Hybrid scene generation); historical cloud runs remain browsable. Loopback-only API, bounded uploads (25 MiB / 12 MP per input; 100 MiB / 48 MP aggregate per job), WebP validation, allowlisted artifact serving, credential-free worker environment and test-only worker plugin gating. Q8 is the validated local default; BF16 is marked unverified. Hybrid labels distinguish local CPU composition from the originating scene-generation backend.
-  - **Constraint**: **Do not rewrite, break, or mutate existing M1–M4 engine contracts or CLI interfaces.** Consume the engine via typed Python contracts or CLI invocations.
+  - **M5.3**: Supervised isolated worker subprocess; one active job, bounded atomic FIFO queue, idempotent submissions, cancellation, timeout, sanitized errors, orphan-process recovery and parent/child provenance. Cross-process locks enforce exclusive execution ownership across multiple Studio server instances. No fabricated percentage progress. Local inference only; cloud rejected server-side; uploads bounded (25 MiB / 12 MP per input; 100 MiB / 48 MP aggregate per job); WebP validation; credential-free worker environment and test-only worker plugin gating; Q8 validated default, BF16 marked unverified; Hybrid labels distinguish composition from scene-generation backend.
+  - **M5.4**: Interactive Evidence workspace: candidate/reference provenance binding, normalized image-specific annotations (silhouettes, optional holes, corresponding material regions, draft/approved state), safe Studio API over existing `evaluate_run` through the supervised job queue, detailed metric/applicability/overlay display without combined identity score, and explicit candidate-bound human review persistence producing new append-only evaluation records. Pilot outputs remain explicitly unreviewed.
+  - **Constraint**: **Do not rewrite, break, or mutate existing M1–M4 engine contracts or CLI interfaces.** Consume the engine via typed Python contracts or CLI invocations. M5.4 is implemented but intentionally left uncommitted; M5.5 public release preparation has not started.

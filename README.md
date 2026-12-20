@@ -1,9 +1,8 @@
-# Objectloom
+<p align="center">
+  <img src="assets/brand/social/github-banner.svg" alt="Objectloom — Same object. Infinite contexts." width="100%">
+</p>
 
-Objectloom is an independent, personal research project on identity-preserving visual engineering for product
-photography. It is not affiliated with Black Forest Labs or any other vendor.
-
-**Same object. Infinite contexts.**
+Objectloom is an independent, personal research project on identity-preserving visual engineering for product photography. It is not affiliated with Black Forest Labs or any other vendor.
 
 Objectloom includes [Fidelity](docs/M1_FIDELITY.md) for exact opaque-pixel composition, [Creative](docs/M2_CREATIVE.md) for local or cloud generation, and [Hybrid](docs/M3_HYBRID.md) for deterministic product placement and contact shadows. The [evaluation engine](docs/M4_EVALUATION.md) records preservation, exploratory measurements and human assessments separately. Objectloom Studio browses the local run archive.
 
@@ -29,7 +28,9 @@ The **Studio** workspace inspects historical runs; **New Generation** configures
 
 Generation runs in a supervised local worker subprocess, one active job at a time with a bounded FIFO queue. Job records are persisted atomically, submissions support `Idempotency-Key`, cancellation and timeouts stop the worker process group, elapsed time is measured from real timestamps (no synthetic percentage progress), and interrupted jobs are recovered on startup. Cross-process file locks make execution ownership exclusive across multiple Studio server instances. The worker receives a credential-free environment with offline Hugging Face flags, and the deterministic test backend requires an explicit test-only acknowledgement that normal configurations never set. Cloud inference remains disabled server-side for Creative and nested Hybrid scene generation; historical cloud runs remain browsable. Uploads are limited to 25 MiB and 12 MP per input, with aggregate limits of 100 MiB and 48 MP per job, in PNG, JPEG or WebP (non-animated, engine-compatible modes), and only allowlisted image artifacts are served. Local Q8 is the validated default; BF16 is labeled unverified in the interface and capability descriptor. Historical Hybrid labels distinguish the local CPU composition backend from the originating scene-generation backend (for example the BFL Cloud scene reused by the historical C1/C2 runs).
 
-For frontend development run `npm --prefix studio/web run dev` alongside the API. Regenerate the API types after schema changes with `npm --prefix studio/web run api:types`. Run the original engine tests with `uv run --locked --no-sync pytest tests`, the Studio adapter/integration tests with `uv run --locked --no-sync pytest studio/tests`, and the browser workflow tests with `npm --prefix studio/web run e2e` (deterministic test-fixture backend only; no real inference or model downloads). Browser screenshots from the fixture workflow are written to `studio/web/screenshots/`.
+The **Evidence** workspace is also the interactive evaluation environment. It selects a successful candidate generation run and its normalized reference artifact (distinguishing it from the original uploaded bytes), binds annotations to exact image hashes/dimensions/run ID, provides a side-by-side annotation workspace (normalized silhouette polygons with optional holes and named rectangular material regions, zoom/pan, draft vs approved status), runs the existing M4 evaluator through the supervised job queue, displays verified preservation, shared-mask controls, exploratory geometry/color/texture metrics with explicit applicability and limitations, diagnostic overlays, and records explicit human reviews as new append-only candidate-bound evaluation records. Annotations and human-review drafts persist locally; unreviewed fields are never prepopulated or treated as human assessments. Multi-reference candidates are listed but marked unsupported where the current M4 provenance contract only accepts the primary reference artifact.
+
+For frontend development run `npm --prefix studio/web run dev` alongside the API. Regenerate the API types after schema changes with `npm --prefix studio/web run api:types`. Run the original engine tests with `uv run --locked --no-sync pytest tests`, the Studio adapter/integration tests with `uv run --locked --no-sync pytest studio/tests`, and the browser workflow tests with `npm --prefix studio/web run e2e` (deterministic test-fixture backend only; no real inference or model downloads). Browser screenshots from the fixture workflow are written to `studio/web/screenshots/`; local real-pilot outputs/screenshots remain ignored for preview preparation.
 
 ## Fidelity Mode
 

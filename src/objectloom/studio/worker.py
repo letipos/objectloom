@@ -153,6 +153,80 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
                 "background_run_id": None,
             }
 
+        if mode == "evaluation":
+            from objectloom.evaluation import (
+                EvaluationAnnotation,
+                EvaluationRequest,
+                HumanReview,
+                evaluate_run,
+            )
+
+            annotation_data = spec.get("annotation")
+            annotation = None
+            if annotation_data:
+                patches = {
+                    name: (tuple(boxes[0]), tuple(boxes[1]))
+                    for name, boxes in (annotation_data.get("patches") or {}).items()
+                }
+                annotation = EvaluationAnnotation(
+                    annotation_id=annotation_data.get("annotation_id"),
+                    mask_status=annotation_data.get("mask_status", "missing"),
+                    same_viewpoint=annotation_data.get("same_viewpoint", True),
+                    reference_polygon=annotation_data.get("reference_polygon"),
+                    candidate_polygon=annotation_data.get("candidate_polygon"),
+                    patches=patches,
+                    patches_status=annotation_data.get("patches_status", "missing"),
+                    feature_checklist=tuple(
+                        annotation_data.get("feature_checklist", [])
+                    ),
+                    reference_sha256=annotation_data.get("reference_sha256"),
+                    reference_size=tuple(annotation_data.get("reference_size", []))
+                    or None,
+                    candidate_sha256=annotation_data.get("candidate_sha256"),
+                    candidate_size=tuple(annotation_data.get("candidate_size", []))
+                    or None,
+                    candidate_run_id=annotation_data.get("candidate_run_id"),
+                )
+            review_data = spec.get("human_review")
+            review = None
+            if review_data:
+                review = HumanReview(
+                    rater_id=review_data["rater_id"],
+                    timestamp_utc=review_data["timestamp_utc"],
+                    review_type=review_data.get("review_type", "unreviewed"),
+                    candidate_sha256=review_data.get("candidate_sha256"),
+                    candidate_run_id=review_data.get("candidate_run_id"),
+                    geometry=review_data.get("geometry"),
+                    color=review_data.get("color"),
+                    texture=review_data.get("texture"),
+                    distinctive_details=review_data.get("distinctive_details"),
+                    creative_adherence=review_data.get("creative_adherence"),
+                    photorealism=review_data.get("photorealism"),
+                    unacceptable_identity_change=review_data.get(
+                        "unacceptable_identity_change"
+                    ),
+                    identity_failure_reason=review_data.get(
+                        "identity_failure_reason", ""
+                    ),
+                    feature_ratings=review_data.get("feature_ratings") or {},
+                    notes=review_data.get("notes", ""),
+                )
+            evaluation_request = EvaluationRequest(
+                reference=Path(spec["reference"]),
+                candidate_run=Path(spec["candidate_run"]),
+                output_dir=Path(spec["output_dir"]),
+                annotations=annotation,
+                human_review=review,
+                max_pixels=spec["max_pixels"],
+            )
+            evaluation_result = evaluate_run(evaluation_request)
+            return {
+                "status": "succeeded",
+                "run_id": None,
+                "background_run_id": None,
+                "evaluation_id": evaluation_result.evaluation_id,
+            }
+
         # Hybrid
         if mode == "hybrid":
             from objectloom.hybrid_pipeline import run_hybrid

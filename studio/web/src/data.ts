@@ -9,6 +9,20 @@ export type Capabilities = components["schemas"]["Capabilities"];
 export type GenerationJob = components["schemas"]["GenerationJob"];
 export type GenerationRequest = components["schemas"]["GenerationRequest"];
 export type Mode = NonNullable<GenerationRequest["mode"]>;
+export type Metric = components["schemas"]["Metric"];
+export type EvaluationContext = components["schemas"]["EvaluationContext"];
+export type EvaluationDetail = components["schemas"]["EvaluationDetail"];
+export type EvaluationJobRequest = components["schemas"]["EvaluationJobRequest"];
+export type EvaluationImageInfo = components["schemas"]["EvaluationImageInfo"];
+export type ReferenceOption = components["schemas"]["ReferenceOption"];
+export type CandidateOutput = components["schemas"]["CandidateOutput"];
+export type AnnotationRecord = components["schemas"]["AnnotationRecord"];
+export type AnnotationDraftRequest = components["schemas"]["AnnotationDraftRequest"];
+export type PolygonGeometry = components["schemas"]["PolygonGeometry"];
+export type PatchPair = components["schemas"]["PatchPair"];
+export type HumanReviewInput = components["schemas"]["HumanReviewInput"];
+export type HumanReviewRecord = components["schemas"]["HumanReviewRecord"];
+export type FeatureRatingInput = components["schemas"]["FeatureRatingInput"];
 export type Workspace =
   | "Studio"
   | "New Generation"
