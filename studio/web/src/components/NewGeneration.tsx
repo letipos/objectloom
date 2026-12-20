@@ -1,0 +1,1738 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  Ban,
+  CheckCircle2,
+  Columns2,
+  Cpu,
+  Film,
+  Focus,
+  FolderOpen,
+  Image as ImageIcon,
+  Layers3,
+  LoaderCircle,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  ScanLine,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+  X,
+  XCircle,
+} from "lucide-react";
+import {
+  errorMessage,
+  img,
+  read,
+  shortId,
+  uploadUrl,
+  type BackgroundOption,
+  type Capabilities,
+  type GenerationJob,
+  type GenerationRequest,
+  type Mode,
+  type UploadInfo,
+  type Workspace,
+} from "../data";
+import { Empty, Row, Section } from "./Common";
+
+type BriefMode = "structured" | "raw";
+type HybridSource = "generate" | "supply";
+type BackgroundDraft =
+  | { kind: "upload"; info: UploadInfo }
+  | { kind: "archive"; option: BackgroundOption }
+  | null;
+
+type DraftState = {
+  mode: Mode;
+  references: UploadInfo[];
+  briefMode: BriefMode;
+  brief: {
+    scene: string;
+    surface: string;
+    lighting: string;
+    composition: string;
+    mood: string;
+    raw_prompt: string;
+  };
+  hybridSource: HybridSource;
+  background: BackgroundDraft;
+  backend: string;
+  model: string;
+  quantization: string;
+  seed: number;
+  steps: number;
+  width: number;
+  height: number;
+  shadow: {
+    enabled: boolean;
+    opacity: number;
+    offset_x: number;
+    offset_y: number;
+    spread: number;
+    softness: number;
+  };
+  alpha: { opaque_threshold: number; transparent_threshold: number };
+};
+
+const DRAFT_KEY = "objectloom.studio.generation-draft.v1";
+const JOB_KEY = "objectloom.studio.generation-job.v1";
+const EMPTY_BRIEF = {
+  scene: "",
+  surface: "",
+  lighting: "",
+  composition: "",
+  mood: "",
+  raw_prompt: "",
+};
+
+function defaultDraft(): DraftState {
+  return {
+    mode: "creative",
+    references: [],
+    briefMode: "structured",
+    brief: { ...EMPTY_BRIEF },
+    hybridSource: "generate",
+    background: null,
+    backend: "local",
+    model: "",
+    quantization: "q8",
+    seed: 42,
+    steps: 16,
+    width: 1024,
+    height: 1024,
+    shadow: {
+      enabled: true,
+      opacity: 0.5,
+      offset_x: 0,
+      offset_y: 8,
+      spread: 0.85,
+      softness: 24,
+    },
+    alpha: { opaque_threshold: 250, transparent_threshold: 0 },
+  };
+}
+
+function loadDraft(): DraftState {
+  const base = defaultDraft();
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<DraftState>;
+    if (!parsed || typeof parsed !== "object") return base;
+    const mode: Mode =
+      parsed.mode === "fidelity" ||
+      parsed.mode === "creative" ||
+      parsed.mode === "hybrid"
+        ? parsed.mode
+        : base.mode;
+    const background =
+      parsed.background &&
+      typeof parsed.background === "object" &&
+      "kind" in parsed.background
+        ? (parsed.background as BackgroundDraft)
+        : null;
+    return {
+      ...base,
+      ...parsed,
+      mode,
+      references: Array.isArray(parsed.references)
+        ? parsed.references.filter(
+            (r): r is UploadInfo =>
+              !!r && typeof r.id === "string" && typeof r.display_name === "string",
+          )
+        : [],
+      brief: { ...base.brief, ...(parsed.brief ?? {}) },
+      shadow: { ...base.shadow, ...(parsed.shadow ?? {}) },
+      alpha: { ...base.alpha, ...(parsed.alpha ?? {}) },
+      briefMode: parsed.briefMode === "raw" ? "raw" : "structured",
+      hybridSource: parsed.hybridSource === "supply" ? "supply" : "generate",
+      background,
+    };
+  } catch {
+    return base;
+  }
+}
+
+function briefHasContent(draft: DraftState): boolean {
+  if (draft.briefMode === "raw") return draft.brief.raw_prompt.trim().length > 0;
+  return (
+    draft.brief.scene.trim().length > 0 ||
+    draft.brief.surface.trim().length > 0 ||
+    draft.brief.lighting.trim().length > 0 ||
+    draft.brief.composition.trim().length > 0 ||
+    draft.brief.mood.trim().length > 0
+  );
+}
+
+function buildRequest(draft: DraftState): GenerationRequest {
+  const structured = {
+    scene: draft.brief.scene,
+    surface: draft.brief.surface,
+    lighting: draft.brief.lighting,
+    composition: draft.brief.composition,
+    mood: draft.brief.mood,
+    raw_prompt: draft.briefMode === "raw" ? draft.brief.raw_prompt : null,
+  };
+  const request: GenerationRequest = {
+    mode: draft.mode,
+    reference_upload_ids: draft.references.map((r) => r.id),
+    brief: structured,
+    seed: draft.seed,
+    steps: draft.steps,
+    width: draft.width,
+    height: draft.height,
+    shadow: { ...draft.shadow },
+    alpha_policy: { ...draft.alpha },
+  };
+  const setBackground = () => {
+    if (!draft.background) return;
+    if (draft.background.kind === "upload") {
+      request.background_upload_id = draft.background.info.id;
+    } else {
+      request.historical_background = {
+        run_id: draft.background.option.run_id,
+        artifact_key: draft.background.option.artifact_key,
+      };
+    }
+  };
+  if (draft.mode === "fidelity") {
+    request.brief = { ...EMPTY_BRIEF, raw_prompt: null };
+    setBackground();
+  } else if (draft.mode === "creative") {
+    request.backend = draft.backend;
+    request.model = draft.model || null;
+    request.quantization = draft.quantization || null;
+  } else if (draft.hybridSource === "supply") {
+    request.brief = { ...EMPTY_BRIEF, raw_prompt: null };
+    setBackground();
+  } else {
+    request.backend = draft.backend;
+    request.model = draft.model || null;
+    request.quantization = draft.quantization || null;
+  }
+  return request;
+}
+
+function delay(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const timer = window.setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        window.clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
+
+function modelForQuantization(quantization: string, caps: Capabilities | null) {
+  const models =
+    caps?.backends.find((b) => b.id === "local")?.supported_models ?? [];
+  if (quantization === "q4")
+    return (
+      models.find((m) => m.endsWith("-q4")) ??
+      "mflux-community/flux-3-image-klein-mflux-q4"
+    );
+  if (quantization === "bf16")
+    return (
+      models.find((m) => m.endsWith("-bf16")) ??
+      "mflux-community/flux-3-image-klein-mflux-bf16"
+    );
+  return (
+    models.find((m) => m.endsWith("-q8")) ??
+    "mflux-community/flux-3-image-klein-mflux-q8"
+  );
+}
+
+function modelLabel(model: string) {
+  const known = model.replace("mflux-community/flux-3-image-klein-mflux-", "");
+  if (known !== model) return `FLUX 3 Image Klein · ${known.toUpperCase()}`;
+  return model;
+}
+
+type Props = {
+  go: (v: Workspace, id?: string) => void;
+  onGenerated: (runId: string) => Promise<void>;
+};
+
+export function NewGeneration({ go, onGenerated }: Props) {
+  const [draft, setDraft] = useState<DraftState>(loadDraft);
+  const [caps, setCaps] = useState<Capabilities | null>(null);
+  const [capsError, setCapsError] = useState(false);
+  const [backgrounds, setBackgrounds] = useState<BackgroundOption[]>([]);
+  const [backgroundsLoaded, setBackgroundsLoaded] = useState(false);
+  const [job, setJob] = useState<GenerationJob | null>(null);
+  const [jobBase, setJobBase] = useState<{
+    elapsed: number;
+    at: number;
+  } | null>(null);
+  const [tick, setTick] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<"reference" | "background" | null>(
+    null,
+  );
+  const [previewKey, setPreviewKey] = useState("");
+  const [showRail, setShowRail] = useState(false);
+  const [inspector, setInspector] = useState(false);
+  const refsInput = useRef<HTMLInputElement>(null);
+  const bgInput = useRef<HTMLInputElement>(null);
+  const pollRef = useRef<AbortController | null>(null);
+  const pendingKeyRef = useRef<{ key: string; body: string } | null>(null);
+  const onGeneratedRef = useRef(onGenerated);
+  onGeneratedRef.current = onGenerated;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // Local draft persistence is best-effort and never blocks the workflow.
+    }
+  }, [draft]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    read<Capabilities>("capabilities", controller.signal)
+      .then(setCaps)
+      .catch(() => {
+        if (!controller.signal.aborted) setCapsError(true);
+      });
+    read<BackgroundOption[]>("backgrounds", controller.signal)
+      .then((items) => {
+        setBackgrounds(items);
+        setBackgroundsLoaded(true);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setBackgroundsLoaded(true);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const applyJob = (next: GenerationJob) => {
+    setJob(next);
+    setJobBase(
+      next.elapsed_seconds != null
+        ? { elapsed: next.elapsed_seconds, at: performance.now() }
+        : null,
+    );
+    try {
+      localStorage.setItem(JOB_KEY, next.id);
+    } catch {
+      // ignore storage failures
+    }
+  };
+
+  const startPollingRef = useRef<(id: string) => void>(() => undefined);
+  startPollingRef.current = (id: string) => {
+    pollRef.current?.abort();
+    const controller = new AbortController();
+    pollRef.current = controller;
+    const poll = async () => {
+      while (!controller.signal.aborted) {
+        let next: GenerationJob;
+        try {
+          const response = await fetch(
+            "/api/v1/jobs/" + encodeURIComponent(id),
+            { signal: controller.signal },
+          );
+          if (!response.ok) throw new Error("Status unavailable");
+          next = (await response.json()) as GenerationJob;
+        } catch {
+          if (controller.signal.aborted) return;
+          setFormError("The local job status could not be read. Retrying…");
+          await delay(800, controller.signal);
+          continue;
+        }
+        applyJob(next);
+        if (next.status === "succeeded") {
+          if (next.run_id) {
+            try {
+              await onGeneratedRef.current(next.run_id);
+            } catch {
+              setFormError("The new run was created but could not be selected.");
+            }
+          }
+          return;
+        }
+        if (next.status === "failed" || next.status === "cancelled") return;
+        await delay(350, controller.signal);
+      }
+    };
+    void poll();
+  };
+
+  useEffect(() => {
+    const saved = localStorage.getItem(JOB_KEY);
+    if (saved) {
+      const controller = new AbortController();
+      fetch("/api/v1/jobs/" + encodeURIComponent(saved), {
+        signal: controller.signal,
+      })
+        .then(async (response) =>
+          response.ok ? ((await response.json()) as GenerationJob) : null,
+        )
+        .then((restored) => {
+          if (!restored) {
+            localStorage.removeItem(JOB_KEY);
+            return;
+          }
+          applyJob(restored);
+          if (restored.status === "queued" || restored.status === "running") {
+            startPollingRef.current(restored.id);
+          }
+        })
+        .catch(() => undefined);
+      return () => controller.abort();
+    }
+    const cleanup = () => pollRef.current?.abort();
+    window.addEventListener("beforeunload", cleanup);
+    return () => {
+      cleanup();
+      window.removeEventListener("beforeunload", cleanup);
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      pollRef.current?.abort();
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (job?.status !== "queued" && job?.status !== "running") return;
+    const timer = window.setInterval(() => setTick(performance.now()), 100);
+    return () => window.clearInterval(timer);
+  }, [job?.status]);
+
+  const active =
+    job?.status === "queued" || job?.status === "running" || submitting;
+  const elapsed = useMemo(() => {
+    if (!job) return null;
+    if (job.status === "running" && jobBase) {
+      return (
+        jobBase.elapsed +
+        Math.max(0, (Math.max(tick, jobBase.at) - jobBase.at) / 1000)
+      );
+    }
+    return job.elapsed_seconds ?? null;
+  }, [job, jobBase, tick]);
+
+  const localBackend = caps?.backends.find((b) => b.id === "local");
+  const cloudBackend = caps?.backends.find((b) => b.id === "cloud");
+  const maxRefs =
+    localBackend?.max_reference_images ?? caps?.max_reference_images ?? 10;
+  const maxUploadBytes = caps?.max_upload_bytes ?? 25 * 1024 * 1024;
+  const maxImagePixels = caps?.max_image_pixels ?? 12_000_000;
+  const maxJobInputBytes = caps?.max_job_input_bytes ?? 100 * 1024 * 1024;
+  const maxJobInputPixels = caps?.max_job_input_pixels ?? 48_000_000;
+  const verifiedQuantizations = localBackend?.verified_quantizations ?? [
+    "q8",
+    "q4",
+  ];
+  const unverifiedQuantizations = localBackend?.unverified_quantizations ?? [
+    "bf16",
+  ];
+  const defaultQuantization = localBackend?.default_quantization ?? "q8";
+  const quantizationText = (q: string) =>
+    q === defaultQuantization
+      ? `${q} · validated default`
+      : unverifiedQuantizations.includes(q)
+        ? `${q} · unverified`
+        : verifiedQuantizations.includes(q)
+          ? q
+          : q;
+
+  const previewItems = useMemo(() => {
+    const items: {
+      key: string;
+      label: string;
+      src: string;
+      width: number;
+      height: number;
+      alt: string;
+    }[] = draft.references.map((ref, index) => ({
+      key: `ref:${ref.id}`,
+      label: `Reference ${String(index + 1).padStart(2, "0")} · ${ref.display_name}`,
+      src: uploadUrl(ref.id),
+      width: ref.width,
+      height: ref.height,
+      alt: `Reference ${ref.display_name}`,
+    }));
+    if (
+      draft.background &&
+      (draft.mode === "fidelity" ||
+        (draft.mode === "hybrid" && draft.hybridSource === "supply"))
+    ) {
+      if (draft.background.kind === "upload") {
+        const info = draft.background.info;
+        items.push({
+          key: "background",
+          label: `Background · ${info.display_name}`,
+          src: uploadUrl(info.id),
+          width: info.width,
+          height: info.height,
+          alt: `Background ${info.display_name}`,
+        });
+      } else {
+        const option = draft.background.option;
+        items.push({
+          key: "background",
+          label: option.label,
+          src: img(option.run_id, option.artifact_key),
+          width: option.width,
+          height: option.height,
+          alt: "Historical background",
+        });
+      }
+    }
+    return items;
+  }, [draft.references, draft.background, draft.mode, draft.hybridSource]);
+  const activePreview =
+    previewItems.find((item) => item.key === previewKey) ?? previewItems[0];
+
+  const modeTitle: Record<Mode, string> = {
+    fidelity: "Fidelity",
+    creative: "Creative",
+    hybrid: "Hybrid",
+  };
+  const modeHelp: Record<Mode, string> = {
+    fidelity: "Pixel-preserving composite on a supplied background.",
+    creative: "Generative scene synthesis from a brief and optional references.",
+    hybrid: "Generated or supplied scene with exact product pixels and shadows.",
+  };
+
+  const setMode = (mode: Mode) => {
+    setFormError(null);
+    setDraft((current) => ({
+      ...current,
+      mode,
+      references:
+        mode === "creative"
+          ? current.references
+          : current.references.slice(0, 1),
+    }));
+  };
+
+  async function uploadFile(kind: "reference" | "background", file: File) {
+    const response = await fetch(
+      "/api/v1/uploads?kind=" +
+        kind +
+        "&filename=" +
+        encodeURIComponent(file.name),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": file.type || "application/octet-stream",
+        },
+        body: file,
+      },
+    );
+    const data: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(errorMessage(data, "The image could not be uploaded."));
+    }
+    return data as UploadInfo;
+  }
+
+  async function handleReferenceFiles(files: FileList | null) {
+    if (!files || !files.length) return;
+    const list = Array.from(files);
+    setFormError(null);
+    if (draft.mode !== "creative" && draft.references.length + list.length > 1) {
+      setFormError("Fidelity and Hybrid modes accept exactly one reference image.");
+      if (refsInput.current) refsInput.current.value = "";
+      return;
+    }
+    if (draft.references.length + list.length > maxRefs) {
+      setFormError(`At most ${maxRefs} reference images are supported.`);
+      if (refsInput.current) refsInput.current.value = "";
+      return;
+    }
+    const oversized = list.find((file) => file.size > maxUploadBytes);
+    if (oversized) {
+      setFormError(
+        `"${oversized.name}" exceeds the ${Math.round(maxUploadBytes / (1024 * 1024))} MiB upload limit.`,
+      );
+      if (refsInput.current) refsInput.current.value = "";
+      return;
+    }
+    setUploading("reference");
+    try {
+      const added: UploadInfo[] = [];
+      for (const file of list) added.push(await uploadFile("reference", file));
+      setDraft((current) => ({
+        ...current,
+        references: [...current.references, ...added],
+      }));
+      if (!activePreview && added[0]) setPreviewKey(`ref:${added[0].id}`);
+    } catch (error) {
+      setFormError(
+        error instanceof Error ? error.message : "The image could not be uploaded.",
+      );
+    } finally {
+      setUploading(null);
+      if (refsInput.current) refsInput.current.value = "";
+    }
+  }
+
+  async function handleBackgroundFile(files: FileList | null) {
+    if (!files || !files.length) return;
+    const file = files[0];
+    setFormError(null);
+    if (file.size > maxUploadBytes) {
+      setFormError(
+        `"${file.name}" exceeds the ${Math.round(maxUploadBytes / (1024 * 1024))} MiB upload limit.`,
+      );
+      if (bgInput.current) bgInput.current.value = "";
+      return;
+    }
+    setUploading("background");
+    try {
+      const info = await uploadFile("background", file);
+      setDraft((current) => ({
+        ...current,
+        background: { kind: "upload", info },
+      }));
+      setPreviewKey("background");
+    } catch (error) {
+      setFormError(
+        error instanceof Error ? error.message : "The image could not be uploaded.",
+      );
+    } finally {
+      setUploading(null);
+      if (bgInput.current) bgInput.current.value = "";
+    }
+  }
+
+  function moveReference(index: number, direction: -1 | 1) {
+    setDraft((current) => {
+      const target = index + direction;
+      if (target < 0 || target >= current.references.length) return current;
+      const next = [...current.references];
+      [next[index], next[target]] = [next[target], next[index]];
+      return { ...current, references: next };
+    });
+  }
+
+  function removeReference(id: string) {
+    setDraft((current) => ({
+      ...current,
+      references: current.references.filter((ref) => ref.id !== id),
+    }));
+    setPreviewKey((key) => (key === `ref:${id}` ? "" : key));
+  }
+
+  async function handleSubmit() {
+    if (submitting || active) return;
+    setFormError(null);
+    if (!caps) {
+      setFormError("Loading engine capabilities. Try again in a moment.");
+      return;
+    }
+    if (draft.mode !== "creative" && draft.references.length !== 1) {
+      setFormError(`${modeTitle[draft.mode]} mode requires exactly one reference image.`);
+      return;
+    }
+    const needsBackground =
+      draft.mode === "fidelity" ||
+      (draft.mode === "hybrid" && draft.hybridSource === "supply");
+    if (needsBackground && !draft.background) {
+      setFormError("Choose a background image for this mode.");
+      return;
+    }
+    if (
+      (draft.mode === "creative" ||
+        (draft.mode === "hybrid" && draft.hybridSource === "generate")) &&
+      !briefHasContent(draft)
+    ) {
+      setFormError("Describe the scene or provide a raw prompt.");
+      return;
+    }
+    if (draft.mode === "creative") {
+      if (draft.width % 16 !== 0 || draft.height % 16 !== 0) {
+        setFormError("Width and height must be multiples of 16 pixels.");
+        return;
+      }
+    }
+    const body = buildRequest(draft);
+    const bodyString = JSON.stringify(body);
+    const key =
+      pendingKeyRef.current && pendingKeyRef.current.body === bodyString
+        ? pendingKeyRef.current.key
+        : crypto.randomUUID();
+    pendingKeyRef.current = { key, body: bodyString };
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/v1/generations", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": key,
+        },
+        body: bodyString,
+      });
+      const data: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        pendingKeyRef.current = null;
+        setFormError(errorMessage(data, "Generation could not be started."));
+        setSubmitting(false);
+        return;
+      }
+      pendingKeyRef.current = null;
+      const created = data as GenerationJob;
+      applyJob(created);
+      startPollingRef.current(created.id);
+      setSubmitting(false);
+    } catch {
+      setFormError(
+        "The local Studio could not be reached. Your draft is preserved.",
+      );
+      setSubmitting(false);
+    }
+  }
+
+  async function handleCancel() {
+    if (!job || !["queued", "running"].includes(job.status) || cancelling) return;
+    setCancelling(true);
+    setFormError(null);
+    try {
+      const response = await fetch(
+        "/api/v1/jobs/" + encodeURIComponent(job.id) + "/cancel",
+        { method: "POST" },
+      );
+      const data: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setFormError(errorMessage(data, "The job could not be cancelled."));
+      } else {
+        pollRef.current?.abort();
+        applyJob(data as GenerationJob);
+      }
+    } catch {
+      setFormError("The local Studio could not be reached.");
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  const showBrief =
+    draft.mode === "creative" ||
+    (draft.mode === "hybrid" && draft.hybridSource === "generate");
+  const showBackground =
+    draft.mode === "fidelity" ||
+    (draft.mode === "hybrid" && draft.hybridSource === "supply");
+  const showInference =
+    draft.mode === "creative" ||
+    (draft.mode === "hybrid" && draft.hybridSource === "generate");
+  const showAlpha = draft.mode !== "creative";
+  const quantizations =
+    localBackend?.supported_quantizations?.length
+      ? localBackend.supported_quantizations
+      : ["q8", "q4", "bf16"];
+  const localModels = localBackend?.supported_models ?? [];
+
+  return (
+    <div
+      className={
+        "studio-grid generation-grid " + (inspector ? "with-inspector" : "")
+      }
+    >
+      <aside className="source-rail">
+        <div className="rail-heading">
+          <span>
+            <Layers3 /> References
+          </span>
+          <span className="counter">
+            {String(draft.references.length).padStart(2, "0")}
+          </span>
+        </div>
+        <input
+          ref={refsInput}
+          className="visually-hidden"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          multiple={draft.mode === "creative"}
+          aria-label="Upload reference image"
+          onChange={(event) => void handleReferenceFiles(event.target.files)}
+        />
+        <button
+          className="upload-button"
+          onClick={() => refsInput.current?.click()}
+          disabled={uploading !== null}
+        >
+          <Upload size={14} />
+          {uploading === "reference" ? "Uploading…" : "Add reference"}
+        </button>
+        <p className="rail-hint">
+          {draft.mode === "creative"
+            ? `Optional · ordered · up to ${maxRefs} images`
+            : "Required · one image"}
+        </p>
+        <div className="reference-list">
+          {draft.references.map((ref, index) => {
+            const key = `ref:${ref.id}`;
+            return (
+              <div
+                key={ref.id}
+                className={
+                  "generation-reference " +
+                  (activePreview?.key === key ? "selected" : "")
+                }
+              >
+                <button
+                  className="reference-main"
+                  aria-label={`Preview reference ${index + 1}: ${ref.display_name}`}
+                  onClick={() => setPreviewKey(key)}
+                >
+                  <span className="order-badge">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <img src={uploadUrl(ref.id)} alt="" draggable={false} />
+                  <span className="reference-meta">
+                    <strong>{ref.display_name}</strong>
+                    <small>
+                      {ref.width} × {ref.height}
+                    </small>
+                  </span>
+                </button>
+                <div className="reference-actions">
+                  <button
+                    aria-label={`Move reference ${index + 1} up`}
+                    disabled={index === 0}
+                    onClick={() => moveReference(index, -1)}
+                  >
+                    <ArrowUp size={12} />
+                  </button>
+                  <button
+                    aria-label={`Move reference ${index + 1} down`}
+                    disabled={index === draft.references.length - 1}
+                    onClick={() => moveReference(index, 1)}
+                  >
+                    <ArrowDown size={12} />
+                  </button>
+                  <button
+                    aria-label={`Remove reference ${index + 1}`}
+                    onClick={() => removeReference(ref.id)}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {!draft.references.length && (
+            <p className="inset-note">
+              {draft.mode === "creative"
+                ? "Add a reference for editing, or generate from text only."
+                : "Add one product reference photograph."}
+            </p>
+          )}
+        </div>
+        <div className="rail-heading history">
+          <span>
+            <ImageIcon /> Background
+          </span>
+          <span className="counter">
+            {draft.background &&
+            (draft.mode === "fidelity" ||
+              (draft.mode === "hybrid" && draft.hybridSource === "supply"))
+              ? "01"
+              : "00"}
+          </span>
+        </div>
+        {draft.background &&
+        (draft.mode === "fidelity" ||
+          (draft.mode === "hybrid" && draft.hybridSource === "supply")) ? (
+          <button
+            className={
+              "reference-tile background-tile " +
+              (activePreview?.key === "background" ? "selected" : "")
+            }
+            onClick={() => setPreviewKey("background")}
+          >
+            {draft.background.kind === "upload" ? (
+              <img
+                src={uploadUrl(draft.background.info.id)}
+                alt="Selected background"
+                draggable={false}
+              />
+            ) : (
+              <img
+                src={img(
+                  draft.background.option.run_id,
+                  draft.background.option.artifact_key,
+                )}
+                alt="Selected historical background"
+                draggable={false}
+              />
+            )}
+            <div>
+              <strong>
+                {draft.background.kind === "upload"
+                  ? draft.background.info.display_name
+                  : draft.background.option.label}
+              </strong>
+              <small>
+                {draft.background.kind === "upload"
+                  ? draft.background.info.width +
+                    " × " +
+                    draft.background.info.height
+                  : draft.background.option.width +
+                    " × " +
+                    draft.background.option.height}
+              </small>
+            </div>
+          </button>
+        ) : (
+          <p className="inset-note">
+            {draft.mode === "creative"
+              ? "Creative mode builds a new scene; no background input is used."
+              : draft.mode === "hybrid" && draft.hybridSource === "generate"
+                ? "The scene will be generated from the brief."
+                : "No background selected."}
+          </p>
+        )}
+        <div className="rail-heading history">
+          <span>
+            <Film /> Run archive
+          </span>
+        </div>
+        <button className="rail-footer" onClick={() => go("Gallery")}>
+          <FolderOpen size={15} /> Open gallery <ArrowUpRight size={14} />
+        </button>
+      </aside>
+
+      <main className="central">
+        <div className="view-heading">
+          <div>
+            <div className="context">
+              <button
+                className="mobile-rail icon-btn"
+                aria-label="Toggle source rail"
+                onClick={() => setShowRail(!showRail)}
+              >
+                <PanelLeft size={16} />
+              </button>
+              <span className="sage-dot" />
+              Configure new run <span>/</span> Historical runs stay unchanged
+            </div>
+            <h1>New Generation</h1>
+          </div>
+          <button
+            className="mobile-inspector icon-btn"
+            aria-label="Toggle configuration"
+            onClick={() => setInspector(!inspector)}
+          >
+            <PanelRight size={17} />
+          </button>
+        </div>
+        <div className="canvas-toolbar">
+          <span className="tool-label">
+            <Focus size={15} /> Source preview
+          </span>
+          <select
+            aria-label="Previewed source"
+            value={activePreview?.key ?? ""}
+            disabled={!previewItems.length}
+            onChange={(event) => setPreviewKey(event.target.value)}
+          >
+            {previewItems.length ? (
+              previewItems.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
+                </option>
+              ))
+            ) : (
+              <option value="">No sources yet</option>
+            )}
+          </select>
+        </div>
+        {activePreview ? (
+          <div className="viewport generation-preview">
+            <img
+              key={activePreview.key}
+              src={activePreview.src}
+              alt={activePreview.alt}
+              draggable={false}
+            />
+          </div>
+        ) : (
+          <Empty title="No source selected">
+            {draft.mode === "creative"
+              ? "Add a reference photograph for reference-guided editing, or describe a scene to generate from text."
+              : "Upload a reference photograph and choose a background to configure this run."}
+          </Empty>
+        )}
+        {job && (
+          <div
+            className={"job-panel " + job.status}
+            data-testid="job-panel"
+            data-status={job.status}
+            role="status"
+          >
+            <div className="job-icon">
+              {job.status === "queued" && <LoaderCircle size={18} />}
+              {job.status === "running" && <LoaderCircle size={18} />}
+              {job.status === "succeeded" && <CheckCircle2 size={18} />}
+              {job.status === "failed" && <AlertTriangle size={18} />}
+              {job.status === "cancelled" && <Ban size={18} />}
+            </div>
+            <div className="job-copy">
+              <strong className="job-title">
+                {job.status === "queued"
+                  ? "Queued for local generation"
+                  : job.status === "running"
+                    ? "Running local inference"
+                    : job.status === "succeeded"
+                      ? "Generation complete"
+                      : job.status === "failed"
+                        ? "Generation failed"
+                        : "Generation cancelled"}
+              </strong>
+              <small>
+                {modeTitle[job.mode]}
+                {job.summary.backend ? " · " + job.summary.backend : ""}
+                {job.status === "running" && elapsed != null
+                  ? ` · Elapsed ${elapsed.toFixed(1)} s`
+                  : job.status === "queued"
+                    ? ` · Queue position ${job.queue_position ?? 1}`
+                    : elapsed != null
+                      ? ` · Elapsed ${elapsed.toFixed(1)} s`
+                      : ""}
+              </small>
+              {job.status === "running" && (
+                <p>
+                  Inference runs in a supervised local process. The interface
+                  stays responsive; no percentage estimate is shown.
+                </p>
+              )}
+              {job.status === "queued" && (
+                <p>Waiting for the active local inference job to finish.</p>
+              )}
+              {(job.status === "failed" || job.status === "cancelled") && (
+                <>
+                  <p>
+                    {job.error?.message ??
+                      (job.status === "cancelled"
+                        ? "The job was cancelled."
+                        : "The local generation could not be completed.")}
+                  </p>
+                  <p className="draft-preserved">
+                    Your draft is preserved. Adjust parameters or try again.
+                  </p>
+                </>
+              )}
+              {job.status === "succeeded" && job.run_id && (
+                <p>
+                  Run <code>{shortId(job.run_id)}</code> was added to the local
+                  archive.
+                  {job.background_run_id && (
+                    <>
+                      {" "}
+                      Background scene{" "}
+                      <code>{shortId(job.background_run_id)}</code>.
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
+            <div className="job-actions">
+              {["queued", "running"].includes(job.status) && (
+                <button
+                  className="job-button"
+                  onClick={() => void handleCancel()}
+                  disabled={cancelling}
+                >
+                  <Ban size={13} />
+                  {cancelling ? "Cancelling…" : "Cancel"}
+                </button>
+              )}
+              {(job.status === "failed" || job.status === "cancelled") && (
+                <button
+                  className="job-button"
+                  onClick={() => void handleSubmit()}
+                  disabled={active}
+                >
+                  Try again
+                </button>
+              )}
+              {job.status === "succeeded" && job.run_id && (
+                <>
+                  <button
+                    className="job-button"
+                    onClick={() => go("Studio", job.run_id || undefined)}
+                  >
+                    Open run
+                  </button>
+                  <button
+                    className="job-button"
+                    onClick={() => go("Compare", job.run_id || undefined)}
+                  >
+                    <Columns2 size={13} /> Compare
+                  </button>
+                  <button
+                    className="job-button"
+                    onClick={() => go("Evidence", job.run_id || undefined)}
+                  >
+                    <ScanLine size={13} /> Evidence
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="canvas-footer">
+          <span>
+            <ImageIcon size={14} />
+            {activePreview
+              ? activePreview.width + " × " + activePreview.height + " px"
+              : "—"}
+          </span>
+          <span className="mono">
+            {uploading ? "Uploading image…" : "Draft saved locally"}
+          </span>
+        </div>
+      </main>
+
+      <aside className="inspector generation-inspector">
+        <div className="rail-heading">
+          <span>
+            <SlidersHorizontal /> Configuration
+          </span>
+          <button
+            className="mobile-inspector icon-btn"
+            aria-label="Close configuration"
+            onClick={() => setInspector(false)}
+          >
+            ×
+          </button>
+        </div>
+        <div className="generation-scroll">
+          <Section name="Engine mode">
+            <div className="mode-tabs" role="group" aria-label="Generation mode">
+              {(["fidelity", "creative", "hybrid"] as Mode[]).map((mode) => (
+                <button
+                  key={mode}
+                  aria-pressed={draft.mode === mode}
+                  onClick={() => setMode(mode)}
+                >
+                  {modeTitle[mode]}
+                </button>
+              ))}
+            </div>
+            <p className="section-help">{modeHelp[draft.mode]}</p>
+          </Section>
+
+          {draft.mode === "hybrid" && (
+            <Section name="Background source">
+              <div
+                className="mode-tabs two"
+                role="group"
+                aria-label="Hybrid background source"
+              >
+                <button
+                  aria-pressed={draft.hybridSource === "generate"}
+                  onClick={() => {
+                    setFormError(null);
+                    setDraft((current) => ({
+                      ...current,
+                      hybridSource: "generate",
+                    }));
+                  }}
+                >
+                  Generate scene
+                </button>
+                <button
+                  aria-pressed={draft.hybridSource === "supply"}
+                  onClick={() => {
+                    setFormError(null);
+                    setDraft((current) => ({
+                      ...current,
+                      hybridSource: "supply",
+                    }));
+                  }}
+                >
+                  Use background
+                </button>
+              </div>
+            </Section>
+          )}
+
+          {showBackground && (
+            <Section name={draft.mode === "fidelity" ? "Background" : "Supplied background"}>
+              <input
+                ref={bgInput}
+                className="visually-hidden"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                aria-label="Upload background image"
+                onChange={(event) => void handleBackgroundFile(event.target.files)}
+              />
+              <div className="button-row">
+                <button
+                  className="secondary-button"
+                  onClick={() => bgInput.current?.click()}
+                  disabled={uploading !== null}
+                >
+                  <Upload size={13} />
+                  {uploading === "background" ? "Uploading…" : "Upload background"}
+                </button>
+                {draft.background && (
+                  <button
+                    className="secondary-button"
+                    aria-label="Remove background"
+                    onClick={() => {
+                      setDraft((current) => ({ ...current, background: null }));
+                      setPreviewKey((key) => (key === "background" ? "" : key));
+                    }}
+                  >
+                    <X size={13} /> Remove
+                  </button>
+                )}
+              </div>
+              <label className="field">
+                <span>Historical background</span>
+                <select
+                  aria-label="Historical background"
+                  value={
+                    draft.background?.kind === "archive"
+                      ? draft.background.option.run_id +
+                        "::" +
+                        draft.background.option.artifact_key
+                      : ""
+                  }
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (!value) return;
+                    const option = backgrounds.find(
+                      (item) => item.run_id + "::" + item.artifact_key === value,
+                    );
+                    if (option) {
+                      setDraft((current) => ({
+                        ...current,
+                        background: { kind: "archive", option },
+                      }));
+                      setPreviewKey("background");
+                    }
+                  }}
+                >
+                  <option value="">
+                    {backgroundsLoaded
+                      ? backgrounds.length
+                        ? "Choose from archive…"
+                        : "No eligible historical backgrounds"
+                      : "Loading archive backgrounds…"}
+                  </option>
+                  {backgrounds.map((item) => (
+                    <option
+                      key={item.run_id + "::" + item.artifact_key}
+                      value={item.run_id + "::" + item.artifact_key}
+                    >
+                      {item.label} · {shortId(item.run_id)} · {item.width} ×{" "}
+                      {item.height}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!draft.background && (
+                <p className="section-help">
+                  Upload a background image or reuse an eligible historical
+                  background from the local archive.
+                </p>
+              )}
+            </Section>
+          )}
+
+          {showBrief && (
+            <Section name={draft.mode === "hybrid" ? "Scene brief" : "Creative brief"}>
+              <div
+                className="mode-tabs two"
+                role="group"
+                aria-label="Creative brief input"
+              >
+                <button
+                  aria-pressed={draft.briefMode === "structured"}
+                  onClick={() =>
+                    setDraft((current) => ({
+                      ...current,
+                      briefMode: "structured",
+                    }))
+                  }
+                >
+                  Structured
+                </button>
+                <button
+                  aria-pressed={draft.briefMode === "raw"}
+                  onClick={() =>
+                    setDraft((current) => ({ ...current, briefMode: "raw" }))
+                  }
+                >
+                  Raw prompt
+                </button>
+              </div>
+              {draft.briefMode === "structured" ? (
+                <div className="brief-fields">
+                  {(
+                    [
+                      ["scene", "Scene", "Setting or environment"],
+                      ["surface", "Surface", "Pedestal or placement material"],
+                      ["lighting", "Lighting", "Direction and quality"],
+                      ["composition", "Composition", "Camera angle and framing"],
+                      ["mood", "Mood", "Atmosphere and tone"],
+                    ] as const
+                  ).map(([key, label, placeholder]) => (
+                    <label className="field" key={key}>
+                      <span>{label}</span>
+                      <textarea
+                        aria-label={label}
+                        rows={key === "scene" ? 2 : 1}
+                        placeholder={placeholder}
+                        value={draft.brief[key]}
+                        onChange={(event) =>
+                          setDraft((current) => ({
+                            ...current,
+                            brief: {
+                              ...current.brief,
+                              [key]: event.target.value,
+                            },
+                          }))
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <label className="field">
+                  <span>Raw prompt</span>
+                  <textarea
+                    aria-label="Raw prompt"
+                    rows={6}
+                    placeholder="Write the complete prompt sent verbatim to the local model…"
+                    value={draft.brief.raw_prompt}
+                    onChange={(event) =>
+                      setDraft((current) => ({
+                        ...current,
+                        brief: {
+                          ...current.brief,
+                          raw_prompt: event.target.value,
+                        },
+                      }))
+                    }
+                  />
+                </label>
+              )}
+            </Section>
+          )}
+
+          {draft.mode === "hybrid" && (
+            <Section name="Contact shadow">
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  aria-label="Contact shadow"
+                  checked={draft.shadow.enabled}
+                  onChange={(event) =>
+                    setDraft((current) => ({
+                      ...current,
+                      shadow: {
+                        ...current.shadow,
+                        enabled: event.target.checked,
+                      },
+                    }))
+                  }
+                />
+                <span>Synthesize deterministic contact shadow</span>
+              </label>
+              {draft.shadow.enabled && (
+                <>
+                  <label className="field">
+                    <span>Opacity</span>
+                    <input
+                      type="number"
+                      aria-label="Shadow opacity"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={draft.shadow.opacity}
+                      onChange={(event) =>
+                        setDraft((current) => ({
+                          ...current,
+                          shadow: {
+                            ...current.shadow,
+                            opacity: Number(event.target.value),
+                          },
+                        }))
+                      }
+                    />
+                  </label>
+                  <details className="advanced nested">
+                    <summary>Shadow geometry</summary>
+                    <div className="field-grid two">
+                      <label className="field">
+                        <span>Offset X</span>
+                        <input
+                          type="number"
+                          aria-label="Shadow offset X"
+                          value={draft.shadow.offset_x}
+                          onChange={(event) =>
+                            setDraft((current) => ({
+                              ...current,
+                              shadow: {
+                                ...current.shadow,
+                                offset_x: Number(event.target.value),
+                              },
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Offset Y</span>
+                        <input
+                          type="number"
+                          aria-label="Shadow offset Y"
+                          value={draft.shadow.offset_y}
+                          onChange={(event) =>
+                            setDraft((current) => ({
+                              ...current,
+                              shadow: {
+                                ...current.shadow,
+                                offset_y: Number(event.target.value),
+                              },
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Spread</span>
+                        <input
+                          type="number"
+                          aria-label="Shadow spread"
+                          min={0.01}
+                          step={0.05}
+                          value={draft.shadow.spread}
+                          onChange={(event) =>
+                            setDraft((current) => ({
+                              ...current,
+                              shadow: {
+                                ...current.shadow,
+                                spread: Number(event.target.value),
+                              },
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Softness</span>
+                        <input
+                          type="number"
+                          aria-label="Shadow softness"
+                          min={0}
+                          step={1}
+                          value={draft.shadow.softness}
+                          onChange={(event) =>
+                            setDraft((current) => ({
+                              ...current,
+                              shadow: {
+                                ...current.shadow,
+                                softness: Number(event.target.value),
+                              },
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                  </details>
+                </>
+              )}
+            </Section>
+          )}
+
+          <details className="advanced" data-testid="advanced-parameters">
+            <summary>Advanced parameters</summary>
+            <div className="advanced-body">
+              {showInference && (
+                <>
+                  <label className="field">
+                    <span>Backend</span>
+                    <select
+                      aria-label="Backend"
+                      value={draft.backend}
+                      onChange={(event) =>
+                        setDraft((current) => ({
+                          ...current,
+                          backend: event.target.value,
+                        }))
+                      }
+                    >
+                      <option value="local">
+                        {localBackend?.label ?? "MFLUX Local"}
+                      </option>
+                      <option value="cloud" disabled>
+                        {cloudBackend?.label ?? "BFL Cloud"} (disabled)
+                      </option>
+                    </select>
+                  </label>
+                  {cloudBackend && (
+                    <p className="section-help">
+                      <Cpu size={12} /> {cloudBackend.reason}
+                    </p>
+                  )}
+                  <div className="field-grid two">
+                    <label className="field">
+                      <span>Model</span>
+                      <select
+                        aria-label="Model"
+                        value={draft.model}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setDraft((current) => ({
+                            ...current,
+                            model: value,
+                            quantization: value
+                              ? value.endsWith("-q4")
+                                ? "q4"
+                                : value.endsWith("-bf16")
+                                  ? "bf16"
+                                  : "q8"
+                              : current.quantization,
+                          }));
+                        }}
+                      >
+                        <option value="">Backend default</option>
+                        {localModels.map((model) => (
+                          <option key={model} value={model}>
+                            {modelLabel(model)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>Quantization</span>
+                      <select
+                        aria-label="Quantization"
+                        value={draft.quantization}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setDraft((current) => ({
+                            ...current,
+                            quantization: value,
+                            model:
+                              current.model &&
+                              current.model !==
+                                modelForQuantization(value, caps)
+                                ? ""
+                                : current.model,
+                          }));
+                        }}
+                      >
+                        {quantizations.map((q) => (
+                          <option key={q} value={q}>
+                            {quantizationText(q)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  {unverifiedQuantizations.includes(draft.quantization) && (
+                    <p className="section-help warning-note">
+                      <AlertTriangle size={12} />{" "}
+                      {draft.quantization.toUpperCase()} is available but marked
+                      unverified. Q8 remains the validated local default.
+                    </p>
+                  )}
+                  <div className="field-grid two">
+                    <label className="field">
+                      <span>Seed</span>
+                      <input
+                        type="number"
+                        aria-label="Seed"
+                        min={0}
+                        step={1}
+                        value={draft.seed}
+                        onChange={(event) =>
+                          setDraft((current) => ({
+                            ...current,
+                            seed: Number(event.target.value),
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Steps</span>
+                      <input
+                        type="number"
+                        aria-label="Steps"
+                        min={1}
+                        max={100}
+                        step={1}
+                        value={draft.steps}
+                        onChange={(event) =>
+                          setDraft((current) => ({
+                            ...current,
+                            steps: Number(event.target.value),
+                          }))
+                        }
+                      />
+                    </label>
+                  </div>
+                  {draft.mode === "creative" ? (
+                    <div className="field-grid two">
+                      <label className="field">
+                        <span>Width</span>
+                        <input
+                          type="number"
+                          aria-label="Width"
+                          min={16}
+                          max={4096}
+                          step={16}
+                          value={draft.width}
+                          onChange={(event) =>
+                            setDraft((current) => ({
+                              ...current,
+                              width: Number(event.target.value),
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Height</span>
+                        <input
+                          type="number"
+                          aria-label="Height"
+                          min={16}
+                          max={4096}
+                          step={16}
+                          value={draft.height}
+                          onChange={(event) =>
+                            setDraft((current) => ({
+                              ...current,
+                              height: Number(event.target.value),
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                  ) : (
+                    <p className="section-help">
+                      Scene dimensions follow the reference aspect ratio.
+                    </p>
+                  )}
+                </>
+              )}
+              {showAlpha && (
+                <div className="field-grid two">
+                  <label className="field">
+                    <span>Opaque threshold</span>
+                    <input
+                      type="number"
+                      aria-label="Opaque threshold"
+                      min={1}
+                      max={255}
+                      value={draft.alpha.opaque_threshold}
+                      onChange={(event) =>
+                        setDraft((current) => ({
+                          ...current,
+                          alpha: {
+                            ...current.alpha,
+                            opaque_threshold: Number(event.target.value),
+                          },
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Transparent threshold</span>
+                    <input
+                      type="number"
+                      aria-label="Transparent threshold"
+                      min={0}
+                      max={254}
+                      value={draft.alpha.transparent_threshold}
+                      onChange={(event) =>
+                        setDraft((current) => ({
+                          ...current,
+                          alpha: {
+                            ...current.alpha,
+                            transparent_threshold: Number(event.target.value),
+                          },
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+              )}
+              <Row label="Run provenance">
+                <span>Local workspace</span>
+              </Row>
+              <Row label="Input limits">
+                <span>
+                  {Math.round(maxUploadBytes / (1024 * 1024))} MiB /{" "}
+                  {Math.round(maxImagePixels / 1_000_000)} MP each
+                </span>
+              </Row>
+              <Row label="Job input limit">
+                <span>
+                  {Math.round(maxJobInputPixels / 1_000_000)} MP /{" "}
+                  {Math.round(maxJobInputBytes / (1024 * 1024))} MiB combined
+                </span>
+              </Row>
+            </div>
+          </details>
+        </div>
+
+        <div className="generate generation-footer">
+          {formError && (
+            <p className="form-error" role="alert">
+              <XCircle size={14} /> {formError}
+            </p>
+          )}
+          {capsError && (
+            <p className="form-error" role="alert">
+              <AlertTriangle size={14} /> Engine capabilities unavailable.
+            </p>
+          )}
+          <div className="generate-actions">
+            <button
+              className="primary-button"
+              onClick={() => void handleSubmit()}
+              disabled={submitting || active || !caps || uploading !== null}
+            >
+              {submitting ? (
+                <LoaderCircle size={14} />
+              ) : (
+                <Plus size={14} />
+              )}
+              {submitting
+                ? "Starting…"
+                : job?.status === "queued"
+                  ? "Queued…"
+                  : job?.status === "running"
+                    ? "Running…"
+                    : "Generate"}
+            </button>
+            {job && ["queued", "running"].includes(job.status) && (
+              <button
+                className="secondary-button"
+                onClick={() => void handleCancel()}
+                disabled={cancelling}
+              >
+                <Ban size={13} /> {cancelling ? "Cancelling…" : "Cancel"}
+              </button>
+            )}
+          </div>
+          <small>
+            {modeTitle[draft.mode]} · local only · cloud inference disabled
+          </small>
+        </div>
+      </aside>
+    </div>
+  );
+}

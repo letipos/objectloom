@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
-    "api:types": "node scripts/generate-types.mjs"
+    "api:types": "node scripts/generate-types.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@radix-ui/react-slider": "^1.3.0",

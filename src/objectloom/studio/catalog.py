@@ -10,7 +10,7 @@ from typing import Any
 from PIL import Image
 from pydantic import ValidationError
 
-from .models import Artifact, Evidence, Metric, Run
+from .models import Artifact, BackgroundOption, Evidence, Metric, Run
 
 GENERATION = {"creative", "hybrid", "fidelity"}
 ROLE = re.compile(
@@ -82,7 +82,106 @@ def thumbnail(path: Path) -> bytes:
         return buf.getvalue()
 
 
-def read_run(d: Path) -> Run:
+_BACKEND_CONTEXT = {
+    "local": "MFLUX Local",
+    "mflux-local": "MFLUX Local",
+    "cloud": "BFL Cloud",
+    "bfl": "BFL Cloud",
+    "bfl-api": "BFL Cloud",
+}
+
+
+def _backend_context(value: object) -> str | None:
+    if not isinstance(value, str) or not value:
+        return None
+    return _BACKEND_CONTEXT.get(value.lower())
+
+
+def _build_origins(root: Path) -> dict[str, dict[str, Any]]:
+    """Map artifact SHA-256 digests to their earliest recorded origin.
+
+    Used to trace a supplied Hybrid background back to the run that generated
+    it (for example the historical BFL Cloud empty scene reused by C1/C2).
+    """
+    if not root.is_dir():
+        return {}
+    candidates: dict[str, tuple[int, dict[str, Any]]] = {}
+
+    def consider(sha: Any, priority: int, origin: dict[str, Any]) -> None:
+        if not isinstance(sha, str) or not DIGEST.fullmatch(sha):
+            return
+        current = candidates.get(sha)
+        if current is None or priority < current[0]:
+            candidates[sha] = (priority, origin)
+
+    for d in sorted(root.iterdir()):
+        if not SAFE_ID.fullmatch(d.name) or d.is_symlink() or not d.is_dir():
+            continue
+        try:
+            m = manifest(d)
+        except BAD_RECORD:
+            continue
+        kind = m.get("kind")
+        if kind not in GENERATION:
+            continue
+        if m.get("technical_status") != "succeeded":
+            continue
+        arts = m.get("artifacts") or {}
+        inputs = m.get("inputs") or {}
+        backend = m.get("backend") or {}
+        background_source = m.get("background_source") or {}
+        if (
+            kind == "creative"
+            and not inputs.get("reference")
+            and not inputs.get("references")
+        ):
+            out = arts.get("output") or {}
+            backend_context = _backend_context(backend.get("name"))
+            consider(
+                out.get("sha256"),
+                0,
+                {
+                    "kind": "creative",
+                    "run_id": d.name,
+                    "backend": backend_context,
+                    "scene_backend": backend_context,
+                },
+            )
+        elif kind == "fidelity":
+            bg = arts.get("background") or {}
+            consider(
+                bg.get("sha256"),
+                1,
+                {
+                    "kind": "fidelity",
+                    "run_id": d.name,
+                    "backend": None,
+                    "scene_backend": "Fidelity",
+                },
+            )
+        elif kind == "hybrid":
+            bg = arts.get("background") or {}
+            source_kind = background_source.get("kind")
+            if source_kind == "generated":
+                scene_backend = _backend_context(background_source.get("backend"))
+                if scene_backend is None:
+                    scene_backend = "Local"
+            else:
+                scene_backend = None
+            consider(
+                bg.get("sha256"),
+                2,
+                {
+                    "kind": "hybrid",
+                    "run_id": d.name,
+                    "backend": None,
+                    "scene_backend": scene_backend,
+                },
+            )
+    return {sha: origin for sha, (_priority, origin) in candidates.items()}
+
+
+def read_run(d: Path, origins: dict[str, dict[str, Any]] | None = None) -> Run:
     m = manifest(d)
     engine_id = re.search(
         r"-[a-f0-9]{8}-(?:creative|hybrid|evaluation|fidelity)$", d.name
@@ -96,16 +195,61 @@ def read_run(d: Path) -> Run:
         kind = "unknown"
     backend = m.get("backend") or {}
     inputs = m.get("inputs") or {}
+    background_source = m.get("background_source") or {}
     reference = inputs.get("reference") or next(iter(inputs.get("references", [])), {})
     shadow = (m.get("shadow") or {}).get("enabled")
-    label = {
-        "fidelity": "Pixel-preserving composite",
-        "hybrid": "Contact shadow" if shadow else "Shadow-free composite",
-        "creative": "Reference edit" if reference else "Empty scene",
-        "evaluation": "Evaluation record",
-        "legacy": "Notebook experiment",
-        "unknown": "Unsupported record",
-    }[kind]
+    backend_name = backend.get("name") or background_source.get("backend")
+    backend_context = _backend_context(backend_name)
+    composition_backend: str | None = None
+    scene_backend: str | None = None
+    background_origin_run_id: str | None = None
+    if kind == "creative":
+        operation = "Reference edit" if reference else "Empty scene"
+        label = f"{operation} · {backend_context}" if backend_context else operation
+    elif kind == "hybrid":
+        operation = "Contact shadow" if shadow else "Shadow-free composite"
+        composition_backend = "Local CPU"
+        source_kind = background_source.get("kind")
+        if source_kind == "generated":
+            scene_backend = backend_context or "Local"
+            label = f"{operation} · Scene: {scene_backend} · Composition: Local CPU"
+        elif source_kind == "supplied":
+            background_sha = background_source.get("sha256") or (
+                inputs.get("background") or {}
+            ).get("sha256")
+            origin = (origins or {}).get(background_sha or "")
+            if origin and origin.get("kind") == "creative":
+                scene_backend = origin.get("scene_backend") or origin.get("backend")
+                background_origin_run_id = origin.get("run_id")
+                label = (
+                    f"{operation} · Background scene: {scene_backend} · "
+                    "Composition: Local CPU"
+                )
+            elif origin and origin.get("kind") == "fidelity":
+                scene_backend = "Fidelity"
+                background_origin_run_id = origin.get("run_id")
+                label = f"{operation} · Background: Fidelity · Composition: Local CPU"
+            elif (
+                origin
+                and origin.get("kind") == "hybrid"
+                and origin.get("run_id") != d.name
+            ):
+                scene_backend = origin.get("scene_backend") or "Hybrid"
+                background_origin_run_id = origin.get("run_id")
+                label = f"{operation} · Background: Hybrid · Composition: Local CPU"
+            else:
+                label = f"{operation} · Supplied background · Composition: Local CPU"
+        else:
+            label = f"{operation} · Unrecorded background · Composition: Local CPU"
+    elif kind == "fidelity":
+        composition_backend = "Local CPU"
+        label = "Pixel-preserving composite · Supplied background"
+    else:
+        label = {
+            "evaluation": "Evaluation record",
+            "legacy": "Notebook experiment",
+            "unknown": "Unsupported record",
+        }[kind]
     if kind == "legacy":
         label = " ".join(d.name.split("-")[1:]).strip() or label
     arts = []
@@ -127,7 +271,12 @@ def read_run(d: Path) -> Run:
         seed=backend.get("seed"),
         reference_name=reference.get("file_name"),
         shadow=shadow,
-        background=(m.get("background_source") or {}).get("kind"),
+        background=background_source.get("kind"),
+        quantization=backend.get("quantization"),
+        background_run_id=background_source.get("creative_run_id"),
+        composition_backend=composition_backend,
+        scene_backend=scene_backend,
+        background_origin_run_id=background_origin_run_id,
         seconds=(m.get("timings_seconds") or {}).get("total_wall_clock"),
         prompt=(m.get("prompt") or {}).get("effective"),
         artifacts=arts,
@@ -148,12 +297,13 @@ BAD_RECORD = (
 def catalog(root: Path) -> list[Run]:
     if not root.is_dir():
         return []
+    origins = _build_origins(root)
     result = []
     for d in sorted(root.iterdir(), reverse=True):
         if not SAFE_ID.fullmatch(d.name) or d.is_symlink() or not d.is_dir():
             continue
         try:
-            result.append(read_run(d))
+            result.append(read_run(d, origins))
         except BAD_RECORD:
             result.append(
                 Run(
@@ -274,3 +424,87 @@ def evidence(d: Path, candidate: Path, source: dict) -> Evidence:
         metrics=metrics,
         overlays=list(image_files(d, m)),
     )
+
+
+def _background_option(
+    directory_path: Path, kind: str, title: str, key: str, path: Path
+) -> BackgroundOption | None:
+    try:
+        width, height = image_size(path)
+    except (ValueError, OSError, Image.DecompressionBombError):
+        return None
+    label = {
+        "fidelity": "Fidelity background",
+        "hybrid": "Hybrid background",
+        "creative": "Empty scene",
+    }.get(kind, "Background")
+    return BackgroundOption(
+        run_id=directory_path.name,
+        artifact_key=key,
+        label=f"{label} · {title}",
+        title=title,
+        width=width,
+        height=height,
+        source_kind=kind,
+    )
+
+
+def eligible_backgrounds(root: Path) -> list[BackgroundOption]:
+    """List historical artifacts that may be reused as a background input.
+
+    Only normalized/fitted backgrounds recorded by Fidelity/Hybrid runs and
+    reference-less Creative scene outputs are eligible. Source files are
+    verified as local, non-symlinked PNG artifacts.
+    """
+    if not root.is_dir():
+        return []
+    origins = _build_origins(root)
+    found: list[BackgroundOption] = []
+    for d in sorted(root.iterdir(), reverse=True):
+        if not SAFE_ID.fullmatch(d.name) or d.is_symlink() or not d.is_dir():
+            continue
+        try:
+            m = manifest(d)
+            if m.get("kind") not in GENERATION:
+                continue
+            if m.get("technical_status") != "succeeded":
+                continue
+            run = read_run(d, origins)
+            files = image_files(d, m)
+            if run.kind in ("fidelity", "hybrid") and "background" in files:
+                option = _background_option(
+                    d, run.kind, run.title, "background", files["background"]
+                )
+                if option:
+                    found.append(option)
+            elif run.kind == "creative" and "output" in files:
+                inputs = m.get("inputs") or {}
+                references = inputs.get("references") or []
+                if not inputs.get("reference") and not references:
+                    option = _background_option(
+                        d, run.kind, run.title, "output", files["output"]
+                    )
+                    if option:
+                        found.append(option)
+        except BAD_RECORD:
+            continue
+    return found
+
+
+def historical_background(
+    root: Path, run_id: str, key: str
+) -> tuple[Path, BackgroundOption]:
+    try:
+        d = directory(root, run_id)
+        m = manifest(d)
+    except (KeyError, OSError, ValueError, TypeError):
+        raise KeyError(run_id) from None
+    options = {(o.run_id, o.artifact_key): o for o in eligible_backgrounds(root)}
+    option = options.get((run_id, key))
+    if option is None:
+        raise KeyError(run_id)
+    files = image_files(d, m)
+    path = files.get(key)
+    if path is None:
+        raise KeyError(run_id)
+    return path, option

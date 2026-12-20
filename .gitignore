@@ -32,3 +32,9 @@ __pycache__/
 # Local Studio build products
 node_modules/
 /studio/web/dist/
+
+# Local Studio smoke outputs, generated state and review screenshots
+/runs-smoke-*/
+/.studio-smoke-*/
+/studio/web/screenshots/
+/studio/web/test-results/

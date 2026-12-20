@@ -1,49 +1,248 @@
-"""Local read-only API and bundled application. Launch from the project root."""
+"""Local Studio API and bundled application. Launch from the project root."""
 
+import ipaddress
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Response
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .capabilities import MAX_UPLOAD_BYTES, studio_capabilities
 from .catalog import (
     BAD_RECORD,
     SAFE_ID,
     catalog,
     directory,
+    eligible_backgrounds,
     evidence,
     image_files,
     image_size,
     manifest,
     thumbnail,
 )
-from .models import Evidence, Run
+from .errors import StudioError
+from .jobs import JobSupervisor
+from .models import (
+    BackgroundOption,
+    Capabilities,
+    Evidence,
+    GenerationJob,
+    GenerationRequest,
+    Run,
+    UploadInfo,
+)
+from .uploads import UploadStore
 
 
-def create_app(runs_root: Path, web_dist: Path | None = None) -> FastAPI:
-    app = FastAPI(
-        title="Objectloom Studio", version="0.1.0", docs_url=None, redoc_url=None
+def _security_headers(response: Response) -> Response:
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
     )
+    return response
+
+
+def _is_loopback_host(host: str | None) -> bool:
+    if not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def create_app(
+    runs_root: Path,
+    web_dist: Path | None = None,
+    *,
+    state_root: Path | None = None,
+    worker_plugin: Path | None = None,
+    job_timeout_seconds: float = 900.0,
+    max_queue: int = 4,
+) -> FastAPI:
+    runs_root = Path(runs_root).resolve()
+    state_root = (
+        Path(state_root).resolve()
+        if state_root is not None
+        else (runs_root / ".studio").resolve()
+    )
+    uploads = UploadStore(state_root)
+    supervisor = JobSupervisor(
+        runs_root,
+        state_root,
+        worker_plugin=worker_plugin,
+        timeout_seconds=job_timeout_seconds,
+        max_queue=max_queue,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        supervisor.ensure_started()
+        try:
+            yield
+        finally:
+            supervisor.close()
+
+    app = FastAPI(
+        title="Objectloom Studio",
+        version="0.2.0",
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
+    )
+    app.state.supervisor = supervisor
+    app.state.uploads = uploads
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"]
     )
 
-    @app.middleware("http")
-    async def local_headers(request, call_next):
-        response = await call_next(request)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+    @app.exception_handler(StudioError)
+    async def studio_error_handler(_request: Request, exc: StudioError):
+        response = JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": {"code": exc.code, "message": exc.message}},
         )
-        return response
+        return _security_headers(response)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(_request: Request, exc: RequestValidationError):
+        fields = [".".join(str(part) for part in item["loc"]) for item in exc.errors()]
+        response = JSONResponse(
+            status_code=422,
+            content={
+                "detail": {
+                    "code": "invalid_parameters",
+                    "message": "Invalid request parameters.",
+                    "fields": fields[:12],
+                }
+            },
+        )
+        return _security_headers(response)
+
+    @app.middleware("http")
+    async def local_headers(request: Request, call_next):
+        client_host = request.client.host if request.client else None
+        if not _is_loopback_host(client_host):
+            response = JSONResponse(
+                status_code=403,
+                content={
+                    "detail": {
+                        "code": "loopback_required",
+                        "message": "Objectloom Studio only accepts local loopback connections.",
+                    }
+                },
+            )
+            return _security_headers(response)
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            origin = request.headers.get("origin")
+            if origin:
+                host = request.headers.get("host", "")
+                parsed = urlsplit(origin)
+                if (
+                    parsed.scheme not in ("http", "https")
+                    or parsed.netloc != host
+                    or not _is_loopback_host(parsed.hostname)
+                ):
+                    response = JSONResponse(
+                        status_code=403,
+                        content={
+                            "detail": {
+                                "code": "origin_rejected",
+                                "message": "Cross-origin requests are not allowed.",
+                            }
+                        },
+                    )
+                    return _security_headers(response)
+        response = await call_next(request)
+        return _security_headers(response)
 
     @app.get("/api/v1/runs")
     def list_runs() -> list[Run]:
         return catalog(runs_root)
+
+    @app.get("/api/v1/capabilities")
+    def capabilities() -> Capabilities:
+        return studio_capabilities()
+
+    @app.get("/api/v1/backgrounds")
+    def backgrounds() -> list[BackgroundOption]:
+        return eligible_backgrounds(runs_root)
+
+    @app.post("/api/v1/uploads", response_model=UploadInfo, status_code=201)
+    async def upload(
+        request: Request, kind: str = "reference", filename: str | None = None
+    ) -> UploadInfo:
+        length = request.headers.get("content-length")
+        if length is not None:
+            try:
+                declared = int(length)
+            except ValueError:
+                raise StudioError(
+                    "invalid_input", "Invalid Content-Length header.", 400
+                ) from None
+            if declared > MAX_UPLOAD_BYTES:
+                raise StudioError(
+                    "upload_too_large",
+                    f"Uploaded image exceeds the {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB limit.",
+                    413,
+                )
+        data = bytearray()
+        async for chunk in request.stream():
+            data.extend(chunk)
+            if len(data) > MAX_UPLOAD_BYTES:
+                raise StudioError(
+                    "upload_too_large",
+                    f"Uploaded image exceeds the {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB limit.",
+                    413,
+                )
+        return await run_in_threadpool(uploads.save, kind, filename, bytes(data))
+
+    @app.get("/api/v1/uploads/{upload_id}")
+    def uploaded_image(upload_id: str):
+        try:
+            path, media_type = uploads.serve_path(upload_id)
+        except StudioError as exc:
+            raise HTTPException(404, "Image unavailable") from exc
+        return FileResponse(
+            path,
+            media_type=media_type,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/generations", response_model=GenerationJob, status_code=201)
+    async def generate(
+        request: GenerationRequest,
+        response: Response,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> GenerationJob:
+        job, created = await run_in_threadpool(
+            supervisor.submit, request, idempotency_key
+        )
+        response.status_code = 201 if created else 200
+        return job
+
+    @app.get("/api/v1/jobs", response_model=list[GenerationJob])
+    def list_jobs() -> list[GenerationJob]:
+        return supervisor.list_jobs()
+
+    @app.get("/api/v1/jobs/{job_id}", response_model=GenerationJob)
+    def get_job(job_id: str) -> GenerationJob:
+        return supervisor.get(job_id)
+
+    @app.post("/api/v1/jobs/{job_id}/cancel", response_model=GenerationJob)
+    async def cancel_job(job_id: str) -> GenerationJob:
+        return await run_in_threadpool(supervisor.cancel, job_id)
 
     @app.get(
         "/api/v1/runs/{run_id}/artifacts/{key}",
@@ -91,6 +290,12 @@ def create_app(runs_root: Path, web_dist: Path | None = None) -> FastAPI:
     return app
 
 
+_global_runs = Path(os.getenv("OBJECTLOOM_RUNS", "runs")).resolve()
+_global_state = Path(
+    os.getenv("OBJECTLOOM_STATE", str(_global_runs / ".studio"))
+).resolve()
 app = create_app(
-    Path(os.getenv("OBJECTLOOM_RUNS", "runs")).resolve(), Path("studio/web/dist")
+    _global_runs,
+    Path("studio/web/dist"),
+    state_root=_global_state,
 )

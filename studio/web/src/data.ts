@@ -3,9 +3,21 @@ import type { components } from "./api.generated";
 export type Run = components["schemas"]["Run"];
 export type Artifact = components["schemas"]["Artifact"];
 export type Evidence = components["schemas"]["Evidence"];
-export type Workspace = "Studio" | "Compare" | "Gallery" | "Evidence";
+export type UploadInfo = components["schemas"]["UploadInfo"];
+export type BackgroundOption = components["schemas"]["BackgroundOption"];
+export type Capabilities = components["schemas"]["Capabilities"];
+export type GenerationJob = components["schemas"]["GenerationJob"];
+export type GenerationRequest = components["schemas"]["GenerationRequest"];
+export type Mode = NonNullable<GenerationRequest["mode"]>;
+export type Workspace =
+  | "Studio"
+  | "New Generation"
+  | "Compare"
+  | "Gallery"
+  | "Evidence";
 export const workspaces: Workspace[] = [
   "Studio",
+  "New Generation",
   "Compare",
   "Gallery",
   "Evidence",
@@ -19,8 +31,16 @@ export const img = (id: string, key: string, thumb = false) =>
   "/artifacts/" +
   encodeURIComponent(key) +
   (thumb ? "?preview=true" : "");
+export const uploadUrl = (id: string) =>
+  "/api/v1/uploads/" + encodeURIComponent(id);
 export const pretty = (s: string) =>
   s.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+export const quantizationLabel = (q: string | null | undefined) => {
+  if (!q) return "—";
+  if (q.toLowerCase() === "bf16") return "BF16 · unverified";
+  if (q.toLowerCase() === "q8") return "Q8 · validated default";
+  return pretty(q);
+};
 export const engineLabel = (r: Run) =>
   r.backend === "cloud"
     ? "BFL Cloud"
@@ -49,6 +69,21 @@ export async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch("/api/v1/" + path, { signal });
   if (!response.ok) throw new Error("The local archive could not be read.");
   return response.json();
+}
+export function errorMessage(data: unknown, fallback: string): string {
+  if (data && typeof data === "object" && "detail" in data) {
+    const detail = (data as { detail: unknown }).detail;
+    if (typeof detail === "string") return detail;
+    if (
+      detail &&
+      typeof detail === "object" &&
+      "message" in detail &&
+      typeof (detail as { message: unknown }).message === "string"
+    ) {
+      return (detail as { message: string }).message;
+    }
+  }
+  return fallback;
 }
 export function locationState() {
   const params = new URLSearchParams(location.hash.slice(1));

@@ -17,15 +17,19 @@ npm --prefix studio/web ci
 npm --prefix studio/web run build
 ```
 
-Launch the read-only app from the repository root:
+Launch the local Studio from the repository root:
 
 ```bash
 uv run --locked --no-sync uvicorn objectloom.studio.api:app --host 127.0.0.1 --port 8765
 ```
 
-Open [local Studio](http://127.0.0.1:8765). The built UI and API share this origin. Studio reads existing top-level run directories under `runs/`. For a separate local archive set `OBJECTLOOM_RUNS` before launch. The main workspaces inspect recorded outputs, compare images, browse history and read evaluation evidence. Generation, uploads and review editing are deferred.
+Open [local Studio](http://127.0.0.1:8765). The built UI and API share one loopback-only origin. Studio reads existing top-level run directories under `runs/`; local Studio state (uploads, jobs, worker logs) is stored in `runs/.studio/` unless `OBJECTLOOM_STATE` is set. Use `OBJECTLOOM_RUNS` to point at a separate local archive. Historical run directories and manifests are only read, never rewritten.
 
-For frontend development run `npm --prefix studio/web run dev` alongside the API. Regenerate the API types after schema changes with `npm --prefix studio/web run api:types`. Run the original tests with `uv run --locked --no-sync pytest tests` and the Studio adapter tests with `uv run --locked --no-sync pytest studio/tests`.
+The **Studio** workspace inspects historical runs; **New Generation** configures new Fidelity, Creative or Hybrid runs without changing historical records. The generation workspace supports uploads and previews, ordered reference selection for Creative mode, structured or raw creative briefs, historical background selection, context-dependent model/quantization/dimensions/seed/steps controls in collapsed advanced parameters, and Hybrid contact-shadow controls. Drafts are preserved locally across failures, cancellations and reloads.
+
+Generation runs in a supervised local worker subprocess, one active job at a time with a bounded FIFO queue. Job records are persisted atomically, submissions support `Idempotency-Key`, cancellation and timeouts stop the worker process group, elapsed time is measured from real timestamps (no synthetic percentage progress), and interrupted jobs are recovered on startup. Cross-process file locks make execution ownership exclusive across multiple Studio server instances. The worker receives a credential-free environment with offline Hugging Face flags, and the deterministic test backend requires an explicit test-only acknowledgement that normal configurations never set. Cloud inference remains disabled server-side for Creative and nested Hybrid scene generation; historical cloud runs remain browsable. Uploads are limited to 25 MiB and 12 MP per input, with aggregate limits of 100 MiB and 48 MP per job, in PNG, JPEG or WebP (non-animated, engine-compatible modes), and only allowlisted image artifacts are served. Local Q8 is the validated default; BF16 is labeled unverified in the interface and capability descriptor. Historical Hybrid labels distinguish the local CPU composition backend from the originating scene-generation backend (for example the BFL Cloud scene reused by the historical C1/C2 runs).
+
+For frontend development run `npm --prefix studio/web run dev` alongside the API. Regenerate the API types after schema changes with `npm --prefix studio/web run api:types`. Run the original engine tests with `uv run --locked --no-sync pytest tests`, the Studio adapter/integration tests with `uv run --locked --no-sync pytest studio/tests`, and the browser workflow tests with `npm --prefix studio/web run e2e` (deterministic test-fixture backend only; no real inference or model downloads). Browser screenshots from the fixture workflow are written to `studio/web/screenshots/`.
 
 ## Fidelity Mode
 

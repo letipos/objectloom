@@ -3,12 +3,14 @@ import {
   ArrowUpRight,
   Aperture,
   ChevronRight,
+  Columns2,
   Film,
   Focus,
   FolderOpen,
   Layers3,
-  LockKeyhole,
   PanelRight,
+  Plus,
+  ScanLine,
   SlidersHorizontal,
   Image as ImageIcon,
 } from "lucide-react";
@@ -18,6 +20,7 @@ import {
   cover,
   engineLabel,
   pretty,
+  quantizationLabel,
   reference,
   shortId,
   time,
@@ -195,13 +198,20 @@ export function Studio({ run, runs, go }: Props) {
           </div>
         </Section>
         <Section name="Run parameters">
-          <Row label="Backend">
-            {run.backend
-              ? engineLabel(run)
-              : run.kind === "creative"
-                ? "Unavailable"
-                : "Local CPU"}
-          </Row>
+          {run.composition_backend ? (
+            <Row label="Composition backend">{run.composition_backend}</Row>
+          ) : (
+            <Row label="Backend">
+              {run.backend
+                ? engineLabel(run)
+                : run.kind === "creative"
+                  ? "Unavailable"
+                  : "Local CPU"}
+            </Row>
+          )}
+          {run.scene_backend && (
+            <Row label="Scene backend">{run.scene_backend}</Row>
+          )}
           {run.model && (
             <Row label="Model">
               <span title={run.model}>
@@ -209,10 +219,41 @@ export function Studio({ run, runs, go }: Props) {
               </span>
             </Row>
           )}
+          {run.quantization && (
+            <Row label="Quantization">
+              {quantizationLabel(run.quantization)}
+            </Row>
+          )}
           {run.steps != null && <Row label="Steps">{run.steps}</Row>}
           {run.seed != null && <Row label="Seed">{run.seed}</Row>}
           {run.background && (
             <Row label="Background">{pretty(run.background)}</Row>
+          )}
+          {run.background_origin_run_id && (
+            <Row label="Background origin">
+              {runs.some((r) => r.id === run.background_origin_run_id) ? (
+                <button
+                  className="inline-link"
+                  onClick={() =>
+                    go("Studio", run.background_origin_run_id || undefined)
+                  }
+                >
+                  <code>{shortId(run.background_origin_run_id)}</code>
+                </button>
+              ) : (
+                <code>{shortId(run.background_origin_run_id)}</code>
+              )}
+            </Row>
+          )}
+          {run.background_run_id && (
+            <Row label="Background run">
+              <button
+                className="inline-link"
+                onClick={() => go("Studio", run.background_run_id || undefined)}
+              >
+                <code>{shortId(run.background_run_id)}</code>
+              </button>
+            </Row>
           )}
           {run.shadow != null && (
             <Row label="Contact shadow">
@@ -235,15 +276,22 @@ export function Studio({ run, runs, go }: Props) {
             <code>{shortId(run.id)}</code>
           </Row>
           <Row label="Technical state">{pretty(run.status)}</Row>
-          <button className="text-action" onClick={() => go("Evidence")}>
-            Inspect evidence <ChevronRight size={14} />
-          </button>
+          <div className="studio-actions">
+            <button className="text-action" onClick={() => go("Compare")}>
+              <Columns2 size={14} /> Compare with reference
+              <ChevronRight size={14} />
+            </button>
+            <button className="text-action" onClick={() => go("Evidence")}>
+              <ScanLine size={14} /> Inspect evidence
+              <ChevronRight size={14} />
+            </button>
+          </div>
         </Section>
         <div className="generate">
-          <button disabled>
-            <LockKeyhole size={14} /> Generate
+          <button onClick={() => go("New Generation")}>
+            <Plus size={14} /> New generation
           </button>
-          <small>Generation unavailable in read-only Studio</small>
+          <small>Configure a new run without changing this record</small>
         </div>
       </aside>
     </div>

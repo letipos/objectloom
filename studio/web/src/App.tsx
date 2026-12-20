@@ -8,11 +8,13 @@ import {
   HardDrive,
   ChevronDown,
   PanelLeft,
+  Plus,
 } from "lucide-react";
 import { Gallery } from "./components/Gallery";
 import { Studio } from "./components/Studio";
 import { Compare } from "./components/Compare";
 import { Evidence } from "./components/Evidence";
+import { NewGeneration } from "./components/NewGeneration";
 import { Empty, Photo } from "./components/Common";
 import {
   type Run,
@@ -22,10 +24,9 @@ import {
   isGeneration,
   locationState,
   shortId,
-  engineLabel,
   cover,
 } from "./data";
-const icons = [Aperture, Columns2, Grid2X2, ScanLine];
+const icons = [Aperture, Plus, Columns2, Grid2X2, ScanLine];
 
 export default function App() {
   const [all, setAll] = useState<Run[]>([]),
@@ -63,9 +64,18 @@ export default function App() {
     runs[0];
   function go(view: Workspace, id = run?.id) {
     const params = new URLSearchParams({ view });
-    if (id) params.set("run", id);
+    if (view !== "New Generation" && id) params.set("run", id);
     location.hash = params.toString();
     setRail(false);
+  }
+  async function handleGenerated(runId: string) {
+    try {
+      const data = await read<Run[]>("runs", new AbortController().signal);
+      setAll(data);
+    } catch {
+      // The Studio route still opens the new run ID; reconnect can refresh.
+    }
+    go("Studio", runId);
   }
   const view = loc.view;
   const legacy = run && !isGeneration(run);
@@ -114,7 +124,7 @@ export default function App() {
             animate={{ opacity: 1 }}
             transition={{ duration: 0.14 }}
           >
-            {view !== "Gallery" && run && (
+            {view !== "Gallery" && view !== "New Generation" && run && (
               <div className="project-strip">
                 <div>
                   {view === "Studio" && !legacy && (
@@ -140,7 +150,7 @@ export default function App() {
                   >
                     {(legacy ? [run, ...runs] : runs).map((r) => (
                       <option key={r.id} value={r.id}>
-                        {engineLabel(r)} · {shortId(r.id)}
+                        {r.title} · {shortId(r.id)}
                       </option>
                     ))}
                   </select>
@@ -148,8 +158,23 @@ export default function App() {
                 </label>
               </div>
             )}
+            {view === "New Generation" && (
+              <div className="project-strip generation-strip">
+                <div>
+                  <HardDrive size={14} />
+                  <span>Local archive</span>
+                  <em>/</em>
+                  <strong>New generation</strong>
+                </div>
+                <span className="generation-strip-note">
+                  Configure a new run · historical runs stay unchanged
+                </span>
+              </div>
+            )}
             {view === "Gallery" ? (
               <Gallery runs={all} select={(r) => go("Studio", r.id)} />
+            ) : view === "New Generation" ? (
+              <NewGeneration go={go} onGenerated={handleGenerated} />
             ) : !run ? (
               <Empty title="Same object. Infinite contexts.">
                 Open Studio from a project with historical runs to inspect its
@@ -180,7 +205,7 @@ export default function App() {
         )}
         <footer className="statusbar">
           <span>
-            <span className="sage-dot" /> Read-only workspace
+            <span className="sage-dot" /> Local workspace
           </span>
           <span>Same object. Infinite contexts.</span>
         </footer>
