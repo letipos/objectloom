@@ -1,5 +1,7 @@
 # Objectloom — Evaluation Framework
 
+> Historical design document. References to numbered notebooks (for example Notebook 06) concern private research notebooks that are not distributed; the implemented contract is described in [M4 · Evaluation](M4_EVALUATION.md).
+
 **Version:** 0.1 | **Date:** 2026-12-19 | **Status:** Accepted dimensions; measurement methods and thresholds proposed, not validated.
 
 ## Objective

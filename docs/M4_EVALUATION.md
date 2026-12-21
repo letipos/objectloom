@@ -1,102 +1,116 @@
-# Objectloom Engine v0.4 — M4: Evaluation Engine
+# Objectloom Engine M4: Evaluation Engine
 
-## 1. Executive Summary & Methodological Clarification
+## 1. Executive summary and methodological clarification
 
-Die Objectloom Evaluation Engine (**M4**) bietet ein transparentes, reproduzierbares, multidimensionales Evaluierungs-Framework zur getrennten Erfassung von:
-1. **Verifizierten mathematischen Invarianten** (bit-genaue RGB-Pixel-Gleichheit im opaken Vordergrund)
-2. **Konsistenz-Kontrollen aus geteilten Engine-Masken** (zur Verifikation der Pipeline-Integrität)
-3. **Explorativen Ähnlichkeitsmetriken** (Geometrie, CIEDE2000 Farbdifferenz $\Delta E_{00}$, Luminanz-Gradienten-RMS)
-4. **Strukturierter menschlicher Identitätsbegutachtung** (1–5 Rubrik nach Expertenkriterien)
+The Objectloom evaluation engine (**M4**) provides a transparent, reproducible, multidimensional evaluation framework that records the following separately:
 
-### Wichtiger methodischer Hinweis zur Korrektur früherer Zwischenberichte
-Frühere vorläufige Teekannen-Auswertungen waren methodisch fehlerhaft und wurden **vollständig verworfen**:
-- Dieselben Polygon- und Patch-Koordinaten wurden unzulässig für unterschiedliche generierte Creative-Kandidaten wiederverwendet, was zu Messfehlern und verzerrten Seitenverhältnissen führte.
-- Frühere angebliche menschliche Bewertungen stammten nicht von menschlichen Gutachtern, sondern waren vorübergehend agentengenerierte Beobachtungen.
-- Der Bounding-Box IoU von $1.0000$ bei Fidelity und Hybrid beruht auf der Wiederverwendung derselben Segmentierungsmaske für Referenz und Kandidat und stellt eine **interne Konsistenz-Kontrolle** dar, **keine** unabhängige Messung der Geometrietreue. Sie darf nicht als Rangfolgenkriterium gegenüber generativen Modi verwendet werden.
+1. **Verified mathematical invariants** (bit-exact RGB equality in the opaque foreground).
+2. **Consistency controls from shared engine masks** (to verify pipeline integrity).
+3. **Exploratory similarity metrics** (geometry, CIEDE2000 color difference $\Delta E_{00}$, luminance-gradient RMS).
+4. **Structured human identity review** (a 1–5 rubric).
 
-Die Engine prüft vorhandene Hash- und Dimensionsbindungen (`EvaluationAnnotation`). Historische Bindungen können unvollständig sein. Unbegutachtete Bewertungen werden als `NOT REVIEWED` geführt (`unacceptable_identity_change: null`), und Bildüberlagerungen (`diagnostic_overlay_*.png`) dokumentieren die exakten ROI-Begrenzungen.
+### Important methodological note: correction of earlier interim reports
+
+Earlier preliminary teapot evaluations were methodologically flawed and were **discarded entirely**:
+
+- The same polygon and patch coordinates were improperly reused for different generated Creative candidates, which led to measurement errors and distorted aspect ratios.
+- Earlier purported human ratings did not come from human reviewers; they were temporarily agent-generated observations.
+- The bounding-box IoU of $1.0000$ for Fidelity and Hybrid results from reusing the same segmentation mask for reference and candidate. It is an **internal consistency control**, **not** an independent measurement of geometric fidelity, and it must not be used to rank these modes against generative modes.
+
+The engine validates existing hash and dimension bindings (`EvaluationAnnotation`). Historical bindings can be incomplete. Unreviewed ratings are reported as `NOT REVIEWED` (`unacceptable_identity_change: null`), and image overlays (`diagnostic_overlay_*.png`) document the exact ROI boundaries.
 
 ---
 
-## 2. Mathematische Definitionen & Metrik-Kategorien
+## 2. Mathematical definitions and metric categories
 
-### A. Verifizierte Pixel-Invarianten (`verified_invariant`)
-Für Pixel-erhaltende Pipelines (**Fidelity Mode**, **Hybrid Mode Strict**) wird die exakte RGB-Gleichheit aller opaken Pixel ($\alpha = 255$) unabhängig nachgerechnet:
+### A. Verified pixel invariants (`verified_invariant`)
+
+For pixel-preserving pipelines (**Fidelity Mode**, **Hybrid Mode strict**), exact RGB equality of all opaque pixels ($\alpha = 255$) is recomputed independently:
 $$\text{Mismatch}_{\text{opaque}} = \sum_{p \in \mathcal{M}_{\alpha = 255}} [\mathbf{C}_{\text{ref}}(p) \neq \mathbf{C}_{\text{out}}(p)]$$
-- **`pixel_preservation_invariant`:** $1.0$, wenn $\text{Mismatch}_{\text{opaque}} = 0$; sonst $0.0$.
 
-### B. Geometrie-Metriken
-- **`frame_iou`:** Unbeschnittener IoU im Bildkoordinatensystem. Nur anwendbar bei identischem Standpunkt und identischer Bildauflösung (`same_viewpoint=True`). Bei unterschiedlichen Blickwinkeln oder Dimensionen strikt `null` (`None`).
-- **`bbox_isotropic_normalized_iou` (`bbox_normalized_iou`):** Zuschneiden auf die engste Bounding-Box, isotrope Skalierung unter Beibehaltung des 2D-Seitenverhältnisses und zentriertes Einbetten mit Null-Padding auf $256 \times 256$.
-- **`bbox_anisotropic_normalized_iou`:** Anisotrope Skalierung auf $256 \times 256$ (entfernt 2D-Seitenverhältnisverzerrungen gezielt).
+- **`pixel_preservation_invariant`:** $1.0$ if $\text{Mismatch}_{\text{opaque}} = 0$, otherwise $0.0$.
+
+### B. Geometry metrics
+
+- **`frame_iou`:** uncropped IoU in image coordinates. Applicable only for an identical viewpoint and identical image resolution (`same_viewpoint=True`). For differing viewpoints or dimensions it is strictly `null` (`None`).
+- **`bbox_isotropic_normalized_iou` (`bbox_normalized_iou`):** crop to the tight bounding box, scale isotropically while keeping the 2D aspect ratio, and embed centered with zero padding in $256 \times 256$.
+- **`bbox_anisotropic_normalized_iou`:** anisotropic scaling to $256 \times 256$ (deliberately removes 2D aspect-ratio distortion).
 - **`relative_aspect_error`:**
   $$\text{Error}_{\text{aspect}} = \left| \frac{\text{AR}_{\text{cand}}}{\text{AR}_{\text{ref}}} - 1 \right|$$
-  Nur bei identischem 3D-Kamerablickwinkel anwendbar; bei veränderten Blickwinkeln strikt `null`.
+  Applicable only for an identical 3D camera viewpoint; strictly `null` for changed viewpoints.
 
-### C. Farb-Fidelity (`median_CIELAB_ciede2000`)
-- Umrechnung sRGB $\to$ CIELAB D65 Weißpunkt nach Standard.
-- Maskierte Extraktion annotierter Material-ROIs (z. B. `turquoise`, `blue`, `coral`).
-- **Strikte Vordergrundprüfung:** Nur Pixel mit Maske $\ge 128$ werden berücksichtigt. Enthält ein Patch $< 50\%$ Vordergrund oder $< 16$ Pixel, wird die Region mit Status `rejected` abgewiesen und nicht in den Mittelwert eingerechnet.
-- Berechnung der Farbdifferenz $\Delta E_{00}$ zwischen den Median-Lab-Vektoren nach Standard CIEDE2000.
+### C. Color fidelity (`median_CIELAB_ciede2000`)
 
-### D. Textur-Proxy (`resampled_48x48_luminance_gradient_rms`)
-- Resampling auf Standard-Gitter $48 \times 48$ zur Beseitigung von Pixel-Raster-Größenunterschieden.
-- *Hinweis:* Dies beseitigt Raster-Bias, erzeugt jedoch keine optische Auflösungs-Invarianz.
-- Berechnung des Root-Mean-Square der räumlichen Luminanz-Gradienten:
+- Standard conversion from sRGB to CIELAB with the D65 white point.
+- Masked extraction of annotated material ROIs (for example `turquoise`, `blue`, `coral`).
+- **Strict foreground check:** only pixels with mask $\ge 128$ are considered. If a patch contains $< 50\%$ foreground or $< 16$ pixels, the region is rejected with status `rejected` and excluded from the mean.
+- The color difference $\Delta E_{00}$ is computed between the median Lab vectors using the standard CIEDE2000 formula.
+
+### D. Texture proxy (`resampled_48x48_luminance_gradient_rms`)
+
+- Resampling to a standard $48 \times 48$ grid to remove pixel-grid size differences.
+- *Note:* this removes grid bias but does not produce optical resolution invariance.
+- Root mean square of the spatial luminance gradients:
   $$\text{RMS}_{\text{grad}} = \sqrt{\frac{1}{N} \sum (\Delta_x L^{*2} + \Delta_y L^{*2})}$$
 
-### E. Strukturierte menschliche Identitätsbegutachtung (1–5 Rubrik)
-Erfassung der 1–5 Rubrik für:
-- **Geometry Fidelity (1–5)**
-- **Color Fidelity (1–5)**
-- **Texture Fidelity (1–5)**
-- **Distinctive Details Fidelity (1–5)**
-- **Creative Brief Adherence (1–5)**
-- **Photorealism (1–5)** (sekundäre Dimension)
-- **`unacceptable_identity_change`:** `null` (nicht begutachtet), `false` (bestanden), `true` (fehlgeschlagen; erfordert `identity_failure_reason`).
+### E. Structured human identity review (1–5 rubric)
+
+The 1–5 rubric records:
+
+- **Geometry fidelity (1–5)**
+- **Color fidelity (1–5)**
+- **Texture fidelity (1–5)**
+- **Distinctive details fidelity (1–5)**
+- **Creative brief adherence (1–5)**
+- **Photorealism (1–5)** (secondary dimension)
+- **`unacceptable_identity_change`:** `null` (not reviewed), `false` (passed), `true` (failed; requires `identity_failure_reason`).
 
 ---
 
-## 3. Offizielle Evaluierungsergebnisse der Teekannen-Läufe
+## 3. Pilot evaluation results for the teapot runs
 
-Die Ergebnisse wurden direkt aus den atomaren Evaluierungs-Manifesten generiert (Referenz: `data/references/my-cup.jpg`, SHA-256: `14e60988...`):
+The results were generated directly from the atomic evaluation manifests of a single-product pilot (reference SHA-256 prefix `14e60988`). The run identifiers are short IDs from private manifests that are not distributed.
 
-| Inferenz-Lauf & Modus | Verifizierte Invariante | Opaque RGB Mismatches | Frame IoU (Status) | Bbox Iso IoU | Rel. Aspect Error | $\Delta E_{00}$ Türkis | $\Delta E_{00}$ Koralle | Mean Texture Error | Human Review |
+| Inference run and mode | Verified invariant | Opaque RGB mismatches | Frame IoU (status) | Bbox iso IoU | Rel. aspect error | $\Delta E_{00}$ turquoise | $\Delta E_{00}$ coral | Mean texture error | Human review |
 |---|---|---|---|---|---|---|---|---|---|
-| **M1 Fidelity** (`7f082071`) | **1.0 (Erfüllt)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
-| **M2 Creative Local Q8** (`b738b699`) | `null` (N/A) | — | `null` (`differing_viewpoint`) | `null` | `null` | 16.7555 | 5.6289 | 1.1145 | `NOT REVIEWED` |
-| **M2 Creative BFL Cloud** (`c42d0ae8`) | `null` (N/A) | — | `null` (`differing_viewpoint`) | `null` | `null` | 5.5709 | 20.4774 | 0.5201 | `NOT REVIEWED` |
-| **M3 Hybrid A** (`3d5b4273`) | **1.0 (Erfüllt)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
-| **M3 Hybrid C1** (`935f3c4d`) | **1.0 (Erfüllt)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
-| **M3 Hybrid C2** (`5f79b60e`) | **1.0 (Erfüllt)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
+| **M1 Fidelity** (`7f082071`) | **1.0 (satisfied)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
+| **M2 Creative local Q8** (`b738b699`) | `null` (n/a) | n/a | `null` (`differing_viewpoint`) | `null` | `null` | 16.7555 | 5.6289 | 1.1145 | `NOT REVIEWED` |
+| **M2 Creative BFL cloud** (`c42d0ae8`) | `null` (n/a) | n/a | `null` (`differing_viewpoint`) | `null` | `null` | 5.5709 | 20.4774 | 0.5201 | `NOT REVIEWED` |
+| **M3 Hybrid A** (`3d5b4273`) | **1.0 (satisfied)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
+| **M3 Hybrid C1** (`935f3c4d`) | **1.0 (satisfied)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
+| **M3 Hybrid C2** (`5f79b60e`) | **1.0 (satisfied)** | **0 px** | 1.0000 (`shared_mask_control`) | 1.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | `NOT REVIEWED` |
 
 ---
 
-### Reproduktion und historische Bindungen
+### Reproduction and historical bindings
 
-Die sechs finalen Evaluierungen (`bfcad43f`, `70424d8d`, `834e2236`, `32e203c6`, `e55e681a`, `29d30e1b`) wurden aus den gespeicherten Bildern erneut berechnet. Für die Farbspalten gelten `delta_e00_turquoise` und `delta_e00_coral`. Die Creative-Patches sind Entwürfe. Der Fixansicht-Datensatz enthält freigegebene Patches, Referenz-Hash und Bildgrößen, aber keinen Kandidaten-Hash in der Annotation. Der Kandidaten-Hash der Evaluierung ist separat gespeichert. Sieben ältere Manifeste derselben Schemaversion enthalten keine explizite Review-Provenienz und keine diagnostischen Overlays.
+The six final evaluations were recomputed from the stored images. The color columns correspond to `delta_e00_turquoise` and `delta_e00_coral`. The Creative patches are drafts. The fixed-viewpoint dataset contains approved patches, the reference hash and image sizes, but no candidate hash in the annotation; the candidate hash of the evaluation is stored separately. Seven older manifests of the same schema version contain no explicit review provenance and no diagnostic overlays.
 
-Bei den vier Kompositen beschreibt der gespeicherte Metriktext die Schwelle als `alpha >= 250`. Die aktuelle Verifikation prüft die effektive Maske mit `alpha == 255`. Bei der verwendeten Alpha-Policy wird Roh-Alpha ab 250 auf 255 gesetzt. Die vier Wiederholungen ergaben jeweils 461.525 opake Pixel mit null RGB-Abweichungen.
+For the four composites, the stored metric text describes the threshold as `alpha >= 250`. The current verification checks the effective mask with `alpha == 255`. With the alpha policy used, raw alpha from 250 upward is set to 255. The four repeats each produced 461,525 opaque pixels with zero RGB deviations.
 
-## 4. CLI Schnittstelle
+## 4. CLI
 
-### Evaluierung eines Inferenz-Laufs
+### Evaluating an inference run
+
 ```bash
 python -m objectloom.cli evaluate \
-  --reference data/references/my-cup.jpg \
-  --candidate-run runs/20261219T180832679279Z-3d5b4273-hybrid \
-  --annotations data/annotations/teapot_fixed_viewpoint.json \
+  --reference PATH_TO_PRODUCT_PHOTO \
+  --candidate-run PATH_TO_RUN_DIRECTORY \
+  --annotations PATH_TO_ANNOTATIONS_JSON \
   --output-dir runs
 ```
 
-### Export von leeren Review-Templates
+### Exporting empty review templates
+
 ```bash
 python -m objectloom.cli evaluate --export-template review
 ```
 
 ---
 
-## 5. Verifikation & Test-Suite
+## 5. Verification and test suite at M4 acceptance
+
+At M4 acceptance the offline suite reported:
 
 ```bash
 $ uv lock --check
@@ -109,3 +123,5 @@ All checks passed!
 $ uv run --locked --no-sync ruff format --check src tests
 48 files already formatted
 ```
+
+These are historical results. The current suites are larger; see the [Quickstart](QUICKSTART.md) for the current commands.

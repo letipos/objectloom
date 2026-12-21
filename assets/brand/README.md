@@ -50,4 +50,4 @@ uv run --with fonttools --with cairosvg python scripts/generate_brand_assets.py 
   --regular-font /path/to/Inter-Regular.otf
 ```
 
-Same inputs produce identical SVG geometry and text outlines; PNG rendering may differ with Cairo versions. Fonts are not bundled. The script does not need to be invoked when building or running Studio. The logo is an un-cleared draft; trademark and visual-conflict review have not been performed.
+Same inputs produce identical SVG geometry and text outlines; PNG rendering may differ with Cairo versions. Fonts are not bundled. The script does not need to be invoked when building or running Studio. These assets are excluded from the Apache-2.0 software license (see the root README). "Objectloom" and "The Field" are unregistered names; only a limited, desk-based screening was performed before publication and no trademark or visual-conflict clearance is claimed.

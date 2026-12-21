@@ -18,10 +18,10 @@ uv run --locked --no-sync pytest -q
 uv run --locked --no-sync ruff check src tests
 uv run --locked --no-sync ruff format --check src tests
 
-# end-to-end run with the cached BiRefNet-general model (CPU) on the teapot reference
+# end-to-end run with the cached BiRefNet-general model (CPU) on your own product photo
 uv run --locked --no-sync python -m objectloom.cli fidelity \
-  --reference data/references/my-cup.jpg \
-  --background runs/20261219T140927142548Z-pixel-preserving-composition/background.png \
+  --reference PATH_TO_PRODUCT_PHOTO \
+  --background PATH_TO_BACKGROUND \
   --output-dir runs
 ```
 
@@ -111,11 +111,11 @@ The OS-level network was not blocked during the integration run; the guarantee i
 | `_objectloom_lab.new_run/write_json/digest` | `runstore`: random suffix, exclusive PNG creation, atomic JSON. |
 | Notebook 10 writes masks into `data/references/` | Engine writes only into its own run directory. |
 
-Notebooks, `notebooks/_objectloom_*.py` and existing runs are unchanged and are not imported by the package.
+The private research notebooks, the helper modules `notebooks/_objectloom_*.py` and existing runs are unchanged and are not imported by the package.
 
 ## Measured integration result (teapot, 2026-12-19)
 
-Run: `runs/20261219T154625192014Z-7f082071-fidelity/` (git-ignored; not modified after the run). Reference `data/references/my-cup.jpg`
+Pilot run `7f082071` (a private run directory that is not distributed and was not modified after the run). Reference: the single-product pilot photograph
 (sha256 `14e60988…`), background Notebook-09 `background.png` (sha256 `3f70df77…`), BiRefNet-general (CPUExecutionProvider,
 rembg 2.0.94, onnxruntime 1.32.0, model sha256 `58f621f0…`, MD5 verified). Input dimensions 1134×2016, no EXIF orientation,
 no ICC profile, background dimensions identical (unchanged).

@@ -37,9 +37,9 @@ Hybrid runs). Eligible historical background labels carry the same provenance.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/v1/capabilities` | Engine-contract capability descriptor; cloud backend marked disabled |
+| `GET /api/v1/capabilities` | Engine-contract capability descriptor; the cloud backend is reported disabled unless the server opted in (see M5.5) |
 | `GET /api/v1/backgrounds` | Eligible historical background artifacts |
-| `POST /api/v1/uploads?kind=&filename=` | Bounded raw image upload (`20 MB`, `50 MP`, PNG/JPEG/WebP) |
+| `POST /api/v1/uploads?kind=&filename=` | Bounded raw image upload (`25 MiB`, `12 MP` per input; PNG/JPEG/WebP) |
 | `GET /api/v1/uploads/{id}` | Safe serving of uploaded image data |
 | `POST /api/v1/generations` | Validate and enqueue a generation (`Idempotency-Key` supported) |
 | `GET /api/v1/jobs` / `GET /api/v1/jobs/{id}` | Job status, summary, actual elapsed time, provenance |
@@ -58,8 +58,10 @@ optional `quantization` and `background_run_id` fields.
   survive page navigation; on process restart, queued jobs resume and
   interrupted running jobs are marked failed with `interrupted`.
 - Worker processes run in a new session so cancellation/timeout kill the entire
-  process group, receive a minimal credential-free environment with offline
-  Hugging Face flags, and load no `.env` file.
+  process group and receive a minimal environment built from an allowlist, with
+  offline Hugging Face flags. The only credential ever passed is `BFL_API_KEY`,
+  and only to an explicitly authorized cloud worker (see M5.5). Workers load no
+  `.env` file.
 - Execution ownership is protected by an advisory `supervisor.lock`; standby
   server instances observe shared job state and can take over after the owner
   exits. All job mutations are serialized by `state.lock`.
@@ -78,26 +80,42 @@ optional `quantization` and `background_run_id` fields.
 
 ## Security and policy
 
-- Bind/access is restricted to loopback clients; mutating requests reject
-  cross-origin `Origin` headers; host allowlist remains active.
+- Studio has no authentication and must be started on a loopback interface only
+  (`uvicorn ... --host 127.0.0.1`). The application additionally rejects
+  non-loopback client addresses (`403 loopback_required`), host headers outside
+  `127.0.0.1`, `localhost` and `[::1]`, and cross-origin `Origin` headers on
+  mutating requests. These checks are defense in depth, not a substitute for the
+  loopback bind: never expose Studio through `0.0.0.0`, a reverse proxy, a port
+  forward or a tunnel.
 - Uploads validate format, decoded pixels, size, mode normalization and safe
   contained storage; uploaded and historical files are served only by ID/key.
   Limits are 25 MiB and 12 MP per input (PNG/JPEG/WebP; animated and
   alpha/unsupported modes rejected) and 100 MiB / 48 MP aggregate per job.
-- Cloud inference is disabled server-side for Creative and Hybrid (including
-  nested scene generation) with `403 cloud_disabled`; historical cloud runs
-  remain readable in Studio/Gallery/Compare/Evidence.
+- Cloud inference is disabled by default for Creative and Hybrid (including
+  nested scene generation) with `403 cloud_disabled` and can be enabled only by
+  the explicit server opt-in described in M5.5; historical cloud runs remain
+  readable in Studio/Gallery/Compare/Evidence regardless.
 - No generation progress percentage is computed or displayed.
 
 ## Testing
 
+Prerequisites: the `studio` and `dev` dependency groups
+(`uv sync --locked --inexact --group studio --group dev`); for the frontend,
+Node.js and npm (verified with Node.js 24.22.1 / npm 11.19.1).
+
 - `uv run --locked --no-sync pytest tests` — original engine regression suite.
 - `uv run --locked --no-sync pytest studio/tests` — adapter, validation,
   security, job lifecycle and all three modes using the injected deterministic
-  test backend (`studio/tests/fake_worker_plugin.py`).
+  test backend (`studio/tests/fake_worker_plugin.py`), plus the isolated-process
+  credential tests (`test_credential_isolation.py`).
+- `npm --prefix studio/web run lint`, `run typecheck`, `run build` — frontend
+  checks run by CI.
 - `npm --prefix studio/web run e2e` — Playwright browser workflows against the
-  built frontend and the same test backend; screenshots are written to
-  `studio/web/screenshots/`.
+  built frontend and the same test backend. Requires the built frontend, `uv` on
+  `PATH`, free ports 8791 and 8792, and a Chromium browser (`npm ci` does not
+  install one: `npm --prefix studio/web exec -- playwright install chromium`, or
+  set `PLAYWRIGHT_CHROMIUM_EXECUTABLE`). Screenshots are written to the ignored
+  `studio/web/screenshots/`. Not part of the CI workflow.
 
 
 ## M5.4 Interactive Evaluation Workspace
@@ -130,18 +148,14 @@ metrics in TypeScript:
   to `unreviewed`. AI observations and fixture reviews never count as human
   assessments.
 
-M5.4 offline pilot artifacts (ignored local archive `runs-smoke-m5.3/`):
-- Creative `20261220T124754991289Z-2ce8aa6c-creative` evaluated as
-  `20261220T162000695352Z-03c29dd6-evaluation` with new draft annotation
-  `19215e0a508a447a8dd207ff14153a17` (3 regions, CIEDE2000/texture draft metrics,
-  human review null).
-- Fidelity `20261220T124933169665Z-6849c213-fidelity` evaluated as
-  `20261220T162001637809Z-ac4ac2e3-evaluation` (verified preservation 461,525
-  opaque pixels / 0 mismatches; shared-mask control; region metrics unavailable;
-  human review null).
-- Hybrid `20261220T124942329851Z-7d53ca8b-hybrid` evaluated as
-  `20261220T162002807049Z-0d6348ee-evaluation` (same verified preservation and
-  shared-mask control; human review null).
+M5.4 offline pilot artifacts (a private local archive that is not distributed):
+- Creative pilot run `2ce8aa6c` evaluated as `03c29dd6` with a new draft
+  annotation (3 regions, CIEDE2000/texture draft metrics, human review null).
+- Fidelity pilot run `6849c213` evaluated as `ac4ac2e3` (verified preservation
+  461,525 opaque pixels / 0 mismatches; shared-mask control; region metrics
+  unavailable; human review null).
+- Hybrid pilot run `7d53ca8b` evaluated as `0d6348ee` (same verified preservation
+  and shared-mask control; human review null).
 
 
 ## M5.5 Controlled BFL Cloud Execution and Final Integration
@@ -176,12 +190,18 @@ server-side (`403 cloud_disabled` or `503 cloud_unavailable`).
   authorized cloud worker. Local workers and browsers never receive it; cloud
   workers still disable `.env` loading and receive the credential only through
   the supervisor-provided environment.
+- Both opt-in variables must be exported in the Studio server's process
+  environment. Neither the Studio nor the engine reads a `.env` file on import
+  (see "R0.1 Technical release hardening" below); a repository-local `.env` cannot
+  authorize cloud execution.
 - Automated cloud integration tests use only the deterministic fixture cloud
   backend (no real BFL/paid API calls).
-- The approved Objectloom / The Field brand assets are preserved in the local
-  Studio build: `assets/brand/`, `studio/web/public/{field.svg,favicon.svg,
+- The Objectloom / The Field brand assets are preserved in the local Studio
+  build: `assets/brand/`, `studio/web/public/{field.svg,favicon.svg,
   favicon-16.png,favicon-32.png}`, `scripts/generate_brand_assets.py`, and the
-  updated `studio/web/index.html`/wordmark reference.
+  updated `studio/web/index.html`/wordmark reference. They are an approved
+  draft for local use only; trademark and visual-conflict review has not been
+  performed (see `assets/brand/README.md`).
 
 ### Live BFL Cloud acceptance run (2026-12-20)
 
@@ -192,13 +212,13 @@ No historical archive was modified and no credentials were exposed in browser
 responses, logs, manifests, state or screenshots.
 
 - Mode/model/resolution: Creative reference editing, `flux-3-image-klein`,
-  `768 × 1024`, seed `42`, steps `16`, reference `my-cup.jpg` (normalized
-  `1134 × 2016`) and the historical M2 limestone-studio prompt.
-- Run: `20261220T204801659181Z-896dcbe3-creative` (`output.png`, SHA-256
-  `7922d672cc0c1cb388dd9c53bc77e4f529b90bf79dbefe8bf8729fe5b7ac8afa`).
-- Job: `778d8dba256e49d093bac7b68e40617f`; exactly one provider submission,
-  no retries or fallback.
-- Provider request: `[provider request id redacted]`, backend `bfl-api`.
+  `768 × 1024`, seed `42`, steps `16`, the single-product pilot reference
+  (normalized `1134 × 2016`) and the historical M2 limestone-studio prompt.
+- Pilot run `896dcbe3` (`output.png`, SHA-256
+  `7922d672cc0c1cb388dd9c53bc77e4f529b90bf79dbefe8bf8729fe5b7ac8afa`); exactly
+  one provider submission, no retries or fallback.
+- Backend `bfl-api`. The provider request identifier is retained in the private
+  run record and is intentionally not published.
 - Timing: total wall clock `11.99 s` (job lifecycle `12.15 s`); submission
   `3.134 s`, polling `7.183 s`, download `1.344 s`; provider-reported inference
   duration `6.894 s`.
@@ -210,9 +230,48 @@ responses, logs, manifests, state or screenshots.
   Evidence integrated it with zero evaluations and zero annotations (no
   fabricated evaluation or human review).
 
-Final verification: 232 engine tests, 47 Studio tests, 7 Playwright tests, Ruff,
-frontend lint/typecheck and production build passed. The production build emits
-an existing non-blocking Vite bundle-size warning (`500.28 kB > 500 kB`); it does
-not affect build success or runtime acceptance. Final cloud acceptance
-screenshots are retained locally in the ignored
+Final verification at M5.5 acceptance: 232 engine tests, 47 Studio tests, 7
+Playwright tests, Ruff, frontend lint/typecheck and production build passed. The
+production build emits an existing non-blocking Vite bundle-size warning
+(`500.28 kB > 500 kB`); it does not affect build success or runtime acceptance.
+Final cloud acceptance screenshots are retained locally in the ignored
 `studio/web/screenshots/m5-final-cloud/` directory.
+
+## R0.1 Technical release hardening
+
+Release-readiness changes only; no product features, engine contracts or CLI
+interfaces changed.
+
+- **Credential isolation.** `objectloom.backends.bfl` no longer calls
+  `load_dotenv()` on import. Because `objectloom.backends` is imported by the
+  Studio API, the earlier behavior let a repository-local `.env` supply both
+  `BFL_API_KEY` and `OBJECTLOOM_STUDIO_ALLOW_CLOUD=1` to the Studio server
+  process. Studio and the engine now read credentials and cloud authorization
+  only from the process environment. The CLI loads `BFL_API_KEY` (and only that
+  key) from a `.env` found from the current working directory upward, and only
+  for `creative`/`hybrid` runs with a cloud backend and no injected backend;
+  it never overrides an existing environment variable. Regression tests start a
+  clean interpreter against a synthetic decoy `.env` (decoy key and cloud
+  opt-in) and check that nothing is imported, cloud stays disabled, an
+  explicitly authorized mocked cloud job still succeeds, and local workers never
+  receive a credential.
+- **Repository hygiene.** Committed ignore rules now cover review archives,
+  private notebooks, runtime state, smoke archives, model weights and caches,
+  generated screenshots and browser-test artifacts, and local agent
+  configuration.
+- **Versions.** Python package `0.1.0a1`, web package `0.1.0-alpha.1`, and the
+  FastAPI/OpenAPI version is derived from the installed package metadata
+  (previously a hard-coded `0.2.0`). The proposed tag is `v0.1.0-alpha.1`; no
+  tag has been created.
+- **CI.** `.github/workflows/ci.yml` runs the locked offline Python and frontend
+  checks without secrets, model downloads or cloud calls. Linux compatibility
+  is not claimed until that workflow has passed.
+
+## R0.2 / R0.3 Public documentation integration
+
+Documentation and media only; no engine, CLI, API or dependency changes.
+
+- **One canonical README.** The three root README files were consolidated into `README.md` (public overview) and [`QUICKSTART.md`](QUICKSTART.md) (installation, model provisioning, CLI, cloud opt-in and test commands). The legacy root files are preserved in the ignored private `local-archive/` and remain in Git history.
+- **Media.** `docs/assets/` holds three byte-identical output artifacts and the reference from the original pilot runs, plus three Studio screenshots captured from the final M5.5 interface. Sources, SHA-256 values and rights status are recorded in [`assets/PROVENANCE.md`](assets/PROVENANCE.md). No inference was run for the documentation.
+- **Licensing.** Original code and documentation are released under Apache-2.0 (see the root `LICENSE`); brand assets, example media, models and third-party software keep separate terms, recorded in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+- **Test counts after R0.1/R0.2.** 242 engine tests and 52 Studio tests (offline).
