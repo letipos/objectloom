@@ -14,9 +14,12 @@ Exit status: 0 verified success, 1 failed run / invalid input, 2 usage error.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+
+from dotenv import dotenv_values, find_dotenv
 
 from objectloom.backends.base import CreativeBackend
 from objectloom.contracts import (
@@ -58,6 +61,29 @@ _LOCAL_HINT = (
 _AUTH_HINT = (
     "Hint: provide your Black Forest Labs API key via BFL_API_KEY environment variable."
 )
+
+# The only variable the CLI ever imports from a local ``.env`` file.
+_CLI_DOTENV_KEYS = ("BFL_API_KEY",)
+_CLOUD_BACKEND_NAMES = frozenset({"cloud", "bfl", "bfl-api"})
+
+
+def load_cli_credentials() -> None:
+    """Explicitly load the BFL key from a local ``.env`` for cloud CLI runs.
+
+    The file is searched from the current working directory upward. Only the keys in
+    ``_CLI_DOTENV_KEYS`` are read; every other entry (for example Studio opt-in
+    settings) is ignored, and variables already present in the process environment
+    are never overridden. This is called by the CLI only; importing the engine or
+    the Studio API never reads a ``.env`` file.
+    """
+    path = find_dotenv(usecwd=True)
+    if not path:
+        return
+    values = dotenv_values(path)
+    for key in _CLI_DOTENV_KEYS:
+        value = values.get(key)
+        if value and key not in os.environ:
+            os.environ[key] = value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -411,6 +437,13 @@ def main(
 ) -> int:
     """CLI entry point. ``segmenter`` and ``creative_backend`` allow injection in tests."""
     args = build_parser().parse_args(argv)
+
+    if (
+        args.command in {"creative", "hybrid"}
+        and creative_backend is None
+        and str(getattr(args, "backend", "")).lower().strip() in _CLOUD_BACKEND_NAMES
+    ):
+        load_cli_credentials()
 
     if args.command == "fidelity":
         try:

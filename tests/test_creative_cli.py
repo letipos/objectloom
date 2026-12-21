@@ -93,7 +93,8 @@ def test_creative_cli_reference_editing(ref_path, tmp_path, capsys):
 
 def test_creative_cli_failure_exits_with_status_one(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("BFL_API_KEY", raising=False)
-    monkeypatch.setattr("objectloom.backends.bfl.load_dotenv", lambda: None)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("objectloom.cli.load_cli_credentials", lambda: None)
     argv = [
         "creative",
         "--backend",

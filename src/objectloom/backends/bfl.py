@@ -3,6 +3,10 @@
 Supports verified text-to-image and reference-based editing with FLUX 3 Image Klein.
 Never exposes API keys in logs, artifacts, exceptions, or forwards them to external hosts.
 Enforces explicit deadlines and avoids blind retries on billable endpoints.
+
+Importing this module never reads a ``.env`` file. The key is taken from the
+``api_key`` argument or the process environment (``BFL_API_KEY``); the command-line
+interface loads a local ``.env`` explicitly (see ``objectloom.cli``).
 """
 
 from __future__ import annotations
@@ -16,10 +20,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from dotenv import load_dotenv
 from PIL import Image
-
-load_dotenv()
 
 from objectloom.backends.base import BackendExecutionResult
 from objectloom.contracts import (

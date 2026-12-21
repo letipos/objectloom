@@ -117,9 +117,10 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
     runs_root = Path(spec["runs_root"])
     mode = spec["mode"]
     cloud_worker = spec.get("backend") == "cloud"
-    # Change directory before importing engine modules that call load_dotenv(),
-    # and disable .env loading entirely: credentials only come from the
-    # supervisor-provided environment for an explicitly authorized cloud job.
+    # Defense in depth: the engine no longer reads .env files on import, but the
+    # worker still leaves the repository directory and disables .env loading
+    # entirely: credentials only come from the supervisor-provided environment
+    # for an explicitly authorized cloud job.
     os.chdir(tempfile.gettempdir())
     for key in list(os.environ):
         if key == "BFL_API_KEY":

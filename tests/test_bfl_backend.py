@@ -28,7 +28,6 @@ def _make_sample_png_bytes() -> bytes:
 
 def test_bfl_missing_api_key_raises_authentication_error(monkeypatch):
     monkeypatch.delenv("BFL_API_KEY", raising=False)
-    monkeypatch.setattr("objectloom.backends.bfl.load_dotenv", lambda: None)
     backend = BFLCloudBackend(api_key=None)
     req = CreativeRequest(
         backend="cloud",
