@@ -1,0 +1,78 @@
+# Model-free, credential-free continuous integration.
+# No secrets, no model downloads, no cloud or paid API calls: the engine and
+# Studio tests use deterministic fixtures and the offline flags below.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HF_HUB_OFFLINE: "1"
+  TRANSFORMERS_OFFLINE: "1"
+  HF_HUB_DISABLE_TELEMETRY: "1"
+  UV_NO_PROGRESS: "1"
+
+jobs:
+  python:
+    name: python (engine and Studio API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # astral-sh/setup-uv v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.13.7"
+          python-version: "3.13"
+      - name: Verify the lockfile is current
+        run: uv lock --check
+      - name: Install locked studio and dev groups
+        run: uv sync --locked --group studio --group dev
+      - name: Ruff lint
+        run: uv run --locked --no-sync ruff check src tests studio/tests
+      - name: Ruff format check
+        run: uv run --locked --no-sync ruff format --check src tests studio/tests
+      - name: Engine tests
+        run: uv run --locked --no-sync pytest -q tests
+      - name: Studio API tests
+        run: uv run --locked --no-sync pytest -q studio/tests
+
+  web:
+    name: web (Studio frontend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: studio/web
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # actions/setup-node v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: studio/web/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+      - name: ESLint
+        run: npm run lint
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: Production build
+        run: npm run build
