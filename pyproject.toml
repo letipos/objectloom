@@ -3,6 +3,8 @@ name = "objectloom"
 version = "0.1.0a1"
 description = "Objectloom: identity-preserving visual engineering. Fidelity Mode replaces product-photo backgrounds while preserving opaque pixels exactly."
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 authors = [
     { name = "Leonard Posner", email = "25033722+letipos@users.noreply.github.com" }
 ]
@@ -13,6 +15,10 @@ dependencies = [
     "pillow>=13.0.0",
     "python-dotenv>=1.2.4",
 ]
+
+[project.urls]
+Homepage = "https://github.com/letipos/objectloom"
+Issues = "https://github.com/letipos/objectloom/issues"
 
 [project.scripts]
 objectloom = "objectloom:main"
