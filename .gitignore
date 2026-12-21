@@ -1,40 +1,86 @@
-
 # Virtual environments and Python
 .venv/
+venv/
 __pycache__/
 *.py[cod]
+*.egg-info/
+/build/
+/dist/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 
-# Credentials
+# Credentials (only the documented, value-free template is tracked)
 .env
 .env.*
 !.env.example
 
-# Jupyter
+# Jupyter: private research notebooks and their checkpoints.
+# Only the helper modules in notebooks/*.py are tracked.
+*.ipynb
 .ipynb_checkpoints/
 
-# Local data and generated artifacts
+# Private local archive: legacy docs, release drafts and review packages
+/local-archive/
+
+# Review archives and other bundled exports
+*.tar.gz
+*.tgz
+*.zip
+/docs/*_review_export*
+
+# Local data, generated runs and runtime state
 /data/
 /runs/
+/studio/web/runs/
+.studio/
+/experiments/results/*
+!/experiments/results/.gitkeep
+
+# Smoke-test archives and state
+/runs-smoke-*/
+/.studio-smoke-*/
+
+# Model weights and caches
 /models/
+.rembg/
+.u2net/
+.cache/
+huggingface/
 *.safetensors
 *.ckpt
 *.gguf
-
-# macOS
-.DS_Store
-
-# Model weights and local tooling
 *.onnx
-.bob/
+*.pt
+*.pth
 
 # Local Studio build products
 node_modules/
 /studio/web/dist/
+*.tsbuildinfo
 
-# Local Studio smoke outputs, generated state and review screenshots
-/runs-smoke-*/
-/.studio-smoke-*/
+# Generated screenshots and browser test artifacts
 /studio/web/screenshots/
 /studio/web/test-results/
+/studio/web/playwright-report/
+/studio/web/blob-report/
+/studio/web/playwright/.cache/
+/test-results/
+/playwright-report/
+
+# Local agent configuration, editor state and caches
+.bob/
+.claude/
+.cursor/
+.codex/
+.gemini/
+.windsurf/
+.roo/
+.aider*
+.idea/
+.vscode/
+
+# macOS
+.DS_Store
