@@ -3,6 +3,7 @@
 import ipaddress
 import os
 from contextlib import asynccontextmanager
+from importlib import metadata
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -61,6 +62,14 @@ def _security_headers(response: Response) -> Response:
     return response
 
 
+def _package_version() -> str:
+    """Studio API version: the installed ``objectloom`` distribution version."""
+    try:
+        return metadata.version("objectloom")
+    except metadata.PackageNotFoundError:
+        return "0+unknown"
+
+
 def _is_loopback_host(host: str | None) -> bool:
     if not host:
         return False
@@ -109,7 +118,7 @@ def create_app(
 
     app = FastAPI(
         title="Objectloom Studio",
-        version="0.2.0",
+        version=_package_version(),
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,

@@ -1,6 +1,6 @@
 [project]
 name = "objectloom"
-version = "0.1.0"
+version = "0.1.0a1"
 description = "Objectloom: identity-preserving visual engineering. Fidelity Mode replaces product-photo backgrounds while preserving opaque pixels exactly."
 readme = "README.md"
 authors = [
