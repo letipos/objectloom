@@ -23,6 +23,8 @@ class BackendExecutionResult:
     cost: Mapping[str, Any]
     metadata: Mapping[str, Any] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
+    original_bytes: bytes | None = None
+    original_format: str | None = None
 
 
 class CreativeBackend(Protocol):

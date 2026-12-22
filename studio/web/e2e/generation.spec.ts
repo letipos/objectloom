@@ -53,10 +53,23 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(screenshots, name) });
 }
 
+
+async function openLabWorkspace(page: Page, name: string) {
+  await page
+    .locator(".appbar nav")
+    .getByRole("button", { name: "Lab", exact: true })
+    .click();
+  await expect(page.getByRole("heading", { name: "Lab", exact: true })).toBeVisible();
+  await page
+    .locator(".lab-grid")
+    .getByRole("button", { name, exact: true })
+    .click();
+}
+
 async function openNewGeneration(page: Page) {
   await page.goto("/");
   await expect(page.locator(".wordmark")).toContainText("Objectloom");
-  await page.locator(".appbar nav").getByRole("button", { name: "New Generation", exact: true }).click();
+  await openLabWorkspace(page, "New Generation");
   await expect(
     page.getByRole("heading", { name: "New Generation" }),
   ).toBeVisible();
@@ -138,15 +151,9 @@ test("creative workflow: running, completed, compare, evidence, gallery, failed 
   await page.getByRole("button", { name: /Compare with reference/ }).click();
   await expect(page.getByRole("heading", { name: "Compare" })).toBeVisible();
   await expect(page.locator(".compare-frame")).toHaveCount(2);
-  await page
-    .locator('.appbar nav')
-    .getByRole("button", { name: "Evidence" })
-    .click();
+  await openLabWorkspace(page, "Evidence");
   await expect(page.getByRole("heading", { name: "Evidence" })).toBeVisible();
-  await page
-    .locator('.appbar nav')
-    .getByRole("button", { name: "Gallery" })
-    .click();
+  await openLabWorkspace(page, "Gallery");
   await expect(page.getByRole("heading", { name: "Gallery" })).toBeVisible();
   await expect(
     page
@@ -155,7 +162,7 @@ test("creative workflow: running, completed, compare, evidence, gallery, failed 
       .first(),
   ).toBeVisible();
 
-  await page.locator(".appbar nav").getByRole("button", { name: "New Generation", exact: true }).click();
+  await openLabWorkspace(page, "New Generation");
   await expect(page.getByLabel("Scene")).toHaveValue(
     /Running state fixture SLEEP_2.0/,
   );
@@ -242,7 +249,7 @@ test("cancelled draft preserved; hybrid shadow and historical background", async
   const firstRunUrl = page.url();
   await expect(page.locator('.image-plane img[alt="Output"]')).toBeVisible();
 
-  await page.locator(".appbar nav").getByRole("button", { name: "New Generation", exact: true }).click();
+  await openLabWorkspace(page, "New Generation");
   await expect(
     page.getByRole("heading", { name: "New Generation" }),
   ).toBeVisible();

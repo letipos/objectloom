@@ -23,19 +23,43 @@ export type PatchPair = components["schemas"]["PatchPair"];
 export type HumanReviewInput = components["schemas"]["HumanReviewInput"];
 export type HumanReviewRecord = components["schemas"]["HumanReviewRecord"];
 export type FeatureRatingInput = components["schemas"]["FeatureRatingInput"];
-export type Workspace =
+export type ScenePreset = components["schemas"]["ScenePreset"];
+export type SceneModeSupport = components["schemas"]["SceneModeSupport"];
+export type MethodOption = components["schemas"]["MethodOption"];
+export type CollectionMethodSelection = components["schemas"]["CollectionMethodSelection"];
+export type CollectionSceneInput = components["schemas"]["CollectionSceneInput"];
+export type CollectionAdvancedInput = components["schemas"]["CollectionAdvancedInput"];
+export type CollectionCloudAuthorization = components["schemas"]["CollectionCloudAuthorization"];
+export type CollectionCreateRequest = components["schemas"]["CollectionCreateRequest"];
+export type CollectionPlan = components["schemas"]["CollectionPlan"];
+export type Collection = components["schemas"]["Collection"];
+export type CollectionCandidate = components["schemas"]["CollectionCandidate"];
+export type CollectionDecisionRecord = components["schemas"]["CollectionDecisionRecord"];
+export type CollectionEvent = components["schemas"]["CollectionEvent"];
+export type CollectionDecisionRequest = components["schemas"]["CollectionDecisionRequest"];
+export type CollectionRegenerateRequest = components["schemas"]["CollectionRegenerateRequest"];
+export type MainWorkspace = "Create" | "Collections" | "Review" | "Lab";
+export type LabWorkspace =
   | "Studio"
   | "New Generation"
   | "Compare"
   | "Gallery"
   | "Evidence";
-export const workspaces: Workspace[] = [
+export type Workspace = MainWorkspace | LabWorkspace;
+export const mainWorkspaces: MainWorkspace[] = [
+  "Create",
+  "Collections",
+  "Review",
+  "Lab",
+];
+export const labWorkspaces: LabWorkspace[] = [
   "Studio",
   "New Generation",
   "Compare",
   "Gallery",
   "Evidence",
 ];
+export const workspaces: Workspace[] = [...mainWorkspaces, ...labWorkspaces];
 export const shortId = (id: string) => id.split("-")[1] || id;
 export const isGeneration = (r: Run) =>
   ["creative", "fidelity", "hybrid"].includes(r.kind);
@@ -101,6 +125,10 @@ export function errorMessage(data: unknown, fallback: string): string {
 }
 export function locationState() {
   const params = new URLSearchParams(location.hash.slice(1));
-  const view = workspaces.find((v) => v === params.get("view")) ?? "Studio";
-  return { view, id: params.get("run") };
+  const view = workspaces.find((v) => v === params.get("view")) ?? "Create";
+  return {
+    view,
+    id: params.get("run"),
+    collectionId: params.get("collection"),
+  };
 }

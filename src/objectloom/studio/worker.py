@@ -148,6 +148,7 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
         HybridRequest,
         ObjectloomError,
         RunFailedError,
+        SceneOnlyBrief,
         ShadowParameters,
         SupportAnchor,
     )
@@ -337,17 +338,17 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
                 else None
             )
             background = Path(spec["background"]) if spec.get("background") else None
-            brief_data = spec.get("scene_brief")
-            scene_brief = (
-                CreativeBrief(
-                    scene=brief_data.get("scene", ""),
-                    surface=brief_data.get("surface", ""),
-                    lighting=brief_data.get("lighting", ""),
-                    composition=brief_data.get("composition", ""),
-                    mood=brief_data.get("mood", ""),
-                    raw_prompt=brief_data.get("raw_prompt"),
+            scene_only_data = spec.get("scene_only_brief")
+            scene_only_brief = (
+                SceneOnlyBrief(
+                    scene=scene_only_data.get("scene", ""),
+                    surface=scene_only_data.get("surface", ""),
+                    lighting=scene_only_data.get("lighting", ""),
+                    composition=scene_only_data.get("composition", ""),
+                    mood=scene_only_data.get("mood", ""),
+                    raw_prompt=scene_only_data.get("raw_prompt"),
                 )
-                if brief_data
+                if isinstance(scene_only_data, dict)
                 else None
             )
             request = HybridRequest(
@@ -355,7 +356,8 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
                 output_dir=runs_root,
                 background=background,
                 scene_prompt=None,
-                scene_brief=scene_brief,
+                scene_brief=None,
+                scene_only_brief=scene_only_brief,
                 backend=spec.get("backend"),
                 backend_model=spec.get("model"),
                 backend_quantization=spec.get("quantization"),
@@ -369,7 +371,7 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
             result = run_hybrid(
                 request,
                 segmenter=segmenter,
-                creative_backend=backend if scene_brief is not None else None,
+                creative_backend=backend if scene_only_brief is not None else None,
             )
             provenance = _manifest_provenance(
                 result.run_dir, result.background_run_id, result.cost

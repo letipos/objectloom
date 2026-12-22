@@ -10,6 +10,8 @@ from typing import Any
 from PIL import Image
 from pydantic import ValidationError
 
+from objectloom.contracts import FLUX31_QUALITY_MODEL_CLOUD
+
 from .models import Artifact, BackgroundOption, Evidence, Metric, Run
 
 GENERATION = {"creative", "hybrid", "fidelity"}
@@ -205,7 +207,13 @@ def read_run(d: Path, origins: dict[str, dict[str, Any]] | None = None) -> Run:
     background_origin_run_id: str | None = None
     if kind == "creative":
         operation = "Reference edit" if reference else "Empty scene"
-        label = f"{operation} · {backend_context}" if backend_context else operation
+        run_model = backend.get("actual_model") or backend.get("requested_model")
+        creative_context = (
+            "BFL FLUX 3.1 Quality"
+            if run_model == FLUX31_QUALITY_MODEL_CLOUD
+            else backend_context
+        )
+        label = f"{operation} · {creative_context}" if creative_context else operation
     elif kind == "hybrid":
         operation = "Contact shadow" if shadow else "Shadow-free composite"
         composition_backend = "Local CPU"
@@ -465,7 +473,12 @@ def evidence(d: Path, candidate: Path, source: dict) -> Evidence:
 
 
 def _background_option(
-    directory_path: Path, kind: str, title: str, key: str, path: Path
+    directory_path: Path,
+    kind: str,
+    title: str,
+    key: str,
+    path: Path,
+    label_override: str | None = None,
 ) -> BackgroundOption | None:
     try:
         width, height = image_size(path)
@@ -479,7 +492,7 @@ def _background_option(
     return BackgroundOption(
         run_id=directory_path.name,
         artifact_key=key,
-        label=f"{label} · {title}",
+        label=label_override or f"{label} · {title}",
         title=title,
         width=width,
         height=height,
@@ -487,7 +500,9 @@ def _background_option(
     )
 
 
-def eligible_backgrounds(root: Path) -> list[BackgroundOption]:
+def eligible_backgrounds(
+    root: Path, scene_labels: dict[tuple[str, str], str] | None = None
+) -> list[BackgroundOption]:
     """List historical artifacts that may be reused as a background input.
 
     Only normalized/fitted backgrounds recorded by Fidelity/Hybrid runs and
@@ -497,6 +512,7 @@ def eligible_backgrounds(root: Path) -> list[BackgroundOption]:
     if not root.is_dir():
         return []
     origins = _build_origins(root)
+    labels = scene_labels or {}
     found: list[BackgroundOption] = []
     for d in sorted(root.iterdir(), reverse=True):
         if not SAFE_ID.fullmatch(d.name) or d.is_symlink() or not d.is_dir():
@@ -511,7 +527,12 @@ def eligible_backgrounds(root: Path) -> list[BackgroundOption]:
             files = image_files(d, m)
             if run.kind in ("fidelity", "hybrid") and "background" in files:
                 option = _background_option(
-                    d, run.kind, run.title, "background", files["background"]
+                    d,
+                    run.kind,
+                    run.title,
+                    "background",
+                    files["background"],
+                    labels.get((d.name, "background")),
                 )
                 if option:
                     found.append(option)
@@ -520,7 +541,12 @@ def eligible_backgrounds(root: Path) -> list[BackgroundOption]:
                 references = inputs.get("references") or []
                 if not inputs.get("reference") and not references:
                     option = _background_option(
-                        d, run.kind, run.title, "output", files["output"]
+                        d,
+                        run.kind,
+                        run.title,
+                        "output",
+                        files["output"],
+                        labels.get((d.name, "output")),
                     )
                     if option:
                         found.append(option)
@@ -530,14 +556,19 @@ def eligible_backgrounds(root: Path) -> list[BackgroundOption]:
 
 
 def historical_background(
-    root: Path, run_id: str, key: str
+    root: Path,
+    run_id: str,
+    key: str,
+    scene_labels: dict[tuple[str, str], str] | None = None,
 ) -> tuple[Path, BackgroundOption]:
     try:
         d = directory(root, run_id)
         m = manifest(d)
     except (KeyError, OSError, ValueError, TypeError):
         raise KeyError(run_id) from None
-    options = {(o.run_id, o.artifact_key): o for o in eligible_backgrounds(root)}
+    options = {
+        (o.run_id, o.artifact_key): o for o in eligible_backgrounds(root, scene_labels)
+    }
     option = options.get((run_id, key))
     if option is None:
         raise KeyError(run_id)

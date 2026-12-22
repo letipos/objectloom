@@ -76,8 +76,15 @@ def test_hybrid_pipeline_generated_background_mocked_success(tmp_path):
     assert manifest["background_source"]["kind"] == "generated"
     assert manifest["background_source"]["creative_run_id"] == result.background_run_id
     assert (
-        "Empty minimalist product photography environment"
+        "Photorealistic empty photography studio set"
         in manifest["background_source"]["effective_prompt"]
+    )
+    assert manifest["background_source"]["prompt_contract"] == (
+        "legacy_explicit_raw_scene_prompt"
+    )
+    assert (
+        manifest["background_source"]["reference_images_passed_to_scene_generation"]
+        == 0
     )
     assert manifest["preservation"]["opaque_rgb_mismatch_pixels"] == 0
 

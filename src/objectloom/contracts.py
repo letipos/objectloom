@@ -209,6 +209,8 @@ class FidelityResult:
 
 DEFAULT_CREATIVE_MODEL_LOCAL = "mflux-community/flux-3-image-klein-mflux-q8"
 DEFAULT_CREATIVE_MODEL_CLOUD = "flux-3-image-klein"
+FLUX31_QUALITY_MODEL_CLOUD = "flux-3.1-image"
+SCENE_ONLY_BRIEF_CONTRACT = "objectloom.scene_only_brief.v1"
 
 
 @dataclass(frozen=True)
@@ -246,6 +248,84 @@ class CreativeBrief:
 
 
 @dataclass(frozen=True)
+class SceneOnlyBrief:
+    """Explicit product-free empty-scene description for scene-only generation.
+
+    This contract is structurally separate from :class:`CreativeBrief` because
+    creative briefs may intentionally contain product descriptions,
+    glaze/material details and product-preservation instructions. An
+    empty-scene generation request must describe only the environment,
+    support surface, lighting, composition and mood. The caller is
+    responsible for supplying scene-only prose; Objectloom does not attempt
+    semantic keyword stripping from creative/product briefs and cannot
+    guarantee that a generative model produces an empty scene.
+    """
+
+    scene: str = ""
+    surface: str = ""
+    lighting: str = ""
+    composition: str = ""
+    mood: str = ""
+    raw_prompt: str | None = None
+    contract: str = SCENE_ONLY_BRIEF_CONTRACT
+
+    def compile_prompt(self) -> str:
+        if self.raw_prompt is not None and self.raw_prompt.strip():
+            return self.raw_prompt.strip()
+        parts: list[str] = []
+        for name in ("scene", "surface", "lighting", "composition", "mood"):
+            val = getattr(self, name, "").strip()
+            if val:
+                if not val.endswith((".", ",", ";", ":", "!")):
+                    val = val + "."
+                parts.append(val)
+        if not parts:
+            raise InvalidInputError(
+                "SceneOnlyBrief must specify at least one scene-only component or a raw prompt"
+            )
+        return " ".join(parts)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "contract": self.contract,
+            "scene": self.scene,
+            "surface": self.surface,
+            "lighting": self.lighting,
+            "composition": self.composition,
+            "mood": self.mood,
+            "raw_prompt": self.raw_prompt,
+        }
+
+
+@dataclass(frozen=True)
+class ModelCapabilities:
+    """Capability metadata for one model exposed by a backend."""
+
+    model: str
+    label: str
+    modes: tuple[str, ...] = ("creative",)
+    operations: tuple[str, ...] = ()
+    supports_text_to_image: bool = True
+    supports_reference_edit: bool = False
+    max_reference_images: int = 0
+    supports_mask: bool = False
+    supports_seed: bool = True
+    supports_steps: bool = True
+    supports_guidance: bool = False
+    supports_quantization: bool = False
+    min_width: int | None = None
+    max_width: int | None = None
+    min_height: int | None = None
+    max_height: int | None = None
+    min_pixels: int | None = None
+    max_pixels: int | None = None
+    max_aspect_ratio: float | None = None
+    dimension_multiple_of: int | None = None
+    output_formats: tuple[str, ...] = ("png",)
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class BackendCapabilities:
     """Verified operational capabilities of a creative inference backend."""
 
@@ -259,6 +339,7 @@ class BackendCapabilities:
     default_steps: int = 16
     default_dimensions: tuple[int, int] = (1024, 1024)
     requires_dimensions_multiple_of: int = 16
+    model_capabilities: tuple[ModelCapabilities, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -430,6 +511,7 @@ class HybridRequest:
     background: Path | None = None
     scene_prompt: str | None = None
     scene_brief: CreativeBrief | None = None
+    scene_only_brief: SceneOnlyBrief | None = None
     backend: str | None = None
     backend_model: str | None = None
     backend_quantization: str | None = None
@@ -442,9 +524,12 @@ class HybridRequest:
 
     def __post_init__(self) -> None:
         has_supplied_bg = self.background is not None
-        has_gen_prompt = (
-            self.scene_prompt is not None and bool(self.scene_prompt.strip())
-        ) or (self.scene_brief is not None)
+        sources = (
+            int(self.scene_prompt is not None and bool(self.scene_prompt.strip()))
+            + int(self.scene_brief is not None)
+            + int(self.scene_only_brief is not None)
+        )
+        has_gen_prompt = sources > 0
 
         if has_supplied_bg and has_gen_prompt:
             raise InvalidInputError(
@@ -454,6 +539,11 @@ class HybridRequest:
             raise InvalidInputError(
                 "HybridRequest must specify exactly one background source: "
                 "either a supplied background image or a scene generation prompt/brief"
+            )
+        if sources > 1:
+            raise InvalidInputError(
+                "HybridRequest must specify only one scene generation input: "
+                "scene_only_brief (preferred), explicit raw scene_prompt, or legacy scene_brief"
             )
         if has_gen_prompt and not self.backend:
             object.__setattr__(self, "backend", "cloud")

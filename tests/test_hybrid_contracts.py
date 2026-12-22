@@ -8,6 +8,7 @@ from objectloom.contracts import (
     CreativeBrief,
     HybridRequest,
     InvalidInputError,
+    SceneOnlyBrief,
     ShadowParameters,
     SupportAnchor,
 )
@@ -132,11 +133,13 @@ def test_compile_empty_scene_prompt():
     prompt_str = compile_empty_scene_prompt(
         "warm sandstone pedestal in soft morning light"
     )
-    assert "Empty minimalist product photography environment" in prompt_str
+    assert "Photorealistic empty photography studio set" in prompt_str
     assert "warm sandstone pedestal in soft morning light" in prompt_str
-    assert "no products, no bottles, no teapots, no cups, no vessels" in prompt_str
+    assert "handmade object" not in prompt_str
+    assert "glaze" not in prompt_str
+    assert "no products" not in prompt_str
 
-    brief = CreativeBrief(
+    brief = SceneOnlyBrief(
         scene="Clean studio", surface="limestone block", lighting="soft daylight"
     )
     anchor = SupportAnchor(y=750, x=500, width=300)
@@ -144,8 +147,14 @@ def test_compile_empty_scene_prompt():
         brief, anchor=anchor, canvas_size=(1000, 1000)
     )
     assert "Clean studio. limestone block. soft daylight." in prompt_brief
-    assert "lower-third surface" in prompt_brief
-    assert "centered placement area" in prompt_brief
+    assert "lower third" in prompt_brief
+    assert "centred" in prompt_brief
+    assert "unoccupied open area" in prompt_brief
 
     with pytest.raises(InvalidInputError, match="cannot be empty"):
         compile_empty_scene_prompt("   ")
+
+    with pytest.raises(InvalidInputError, match="Legacy CreativeBrief"):
+        compile_empty_scene_prompt(
+            CreativeBrief(scene="Editorial studio photograph of a ceramic object")
+        )

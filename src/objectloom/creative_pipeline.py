@@ -25,8 +25,10 @@ from PIL import Image
 
 from objectloom.backends.base import CreativeBackend
 from objectloom.backends.bfl import BFLCloudBackend
+from objectloom.backends.bfl_flux31 import BFLFlux31QualityBackend
 from objectloom.backends.mflux import MFLUXLocalBackend
 from objectloom.contracts import (
+    FLUX31_QUALITY_MODEL_CLOUD,
     IDENTITY_NOT_REVIEWED,
     MANIFEST_SCHEMA_VERSION,
     RUN_STATUS_FAILED,
@@ -44,6 +46,7 @@ from objectloom.imaging import (
 )
 from objectloom.runstore import (
     create_run_dir,
+    save_bytes_exclusive,
     save_png_exclusive,
     sha256_file,
     utc_now,
@@ -86,9 +89,13 @@ def _describe_input(path: Path, loaded: NormalizedImage) -> dict[str, Any]:
     }
 
 
-def _select_default_backend(backend_name: str) -> CreativeBackend:
+def _select_default_backend(
+    backend_name: str, model: str | None = None
+) -> CreativeBackend:
     canonical = backend_name.lower().strip()
     if canonical in ("bfl", "bfl-api", "cloud"):
+        if model == FLUX31_QUALITY_MODEL_CLOUD:
+            return BFLFlux31QualityBackend()
         return BFLCloudBackend()
     if canonical in ("local", "mflux", "mflux-local"):
         return MFLUXLocalBackend()
@@ -107,7 +114,7 @@ def run_creative(
     run_id, run_dir = create_run_dir(request.output_dir, started_at, label="creative")
 
     if backend is None:
-        backend = _select_default_backend(request.backend)
+        backend = _select_default_backend(request.backend, request.model)
 
     effective_prompt = request.brief.compile_prompt()
 
@@ -172,6 +179,23 @@ def run_creative(
         "cost": None,
         "timings_seconds": timings,
         "packages": _package_versions(),
+        "requested_parameters": {
+            "backend": request.backend,
+            "model": request.model,
+            "quantization": request.quantization,
+            "seed": request.seed,
+            "steps": request.steps,
+            "width": request.width,
+            "height": request.height,
+            "reference_count": len(request.references),
+            "max_pixels": request.max_pixels,
+        },
+        "effective_parameters": None,
+        "lineage": {
+            "parent_run_id": None,
+            "reference_hashes": [],
+            "provider_request_id": None,
+        },
         "failure": None,
     }
     stage = "start"
@@ -270,14 +294,69 @@ def run_creative(
 
         manifest["backend"]["actual_model"] = exec_result.model_name
         manifest["backend"]["metadata"] = dict(exec_result.metadata)
+        if "effective_seed" in exec_result.metadata:
+            manifest["backend"]["requested_seed"] = request.seed
+            manifest["backend"]["seed"] = exec_result.metadata["effective_seed"]
+        if "effective_steps" in exec_result.metadata:
+            manifest["backend"]["requested_steps"] = request.steps
+            manifest["backend"]["steps"] = exec_result.metadata["effective_steps"]
         manifest["prompt"]["upsampled_prompt"] = exec_result.metadata.get(
             "upsampled_prompt"
         )
         manifest["cost"] = dict(exec_result.cost)
+        metadata_effective = exec_result.metadata.get("effective_parameters")
+        manifest["effective_parameters"] = (
+            dict(metadata_effective)
+            if isinstance(metadata_effective, dict)
+            else {
+                "backend": request.backend,
+                "model": exec_result.model_name,
+                "width": request.width,
+                "height": request.height,
+                "seed": request.seed,
+                "steps": request.steps,
+                "reference_count": len(request.references),
+            }
+        )
+        reference_hashes = [
+            item.get("sha256")
+            for item in manifest["inputs"].get("references", [])
+            if isinstance(item, dict) and isinstance(item.get("sha256"), str)
+        ]
+        manifest["lineage"] = {
+            "parent_run_id": None,
+            "reference_hashes": reference_hashes,
+            "provider_request_id": exec_result.metadata.get("request_id"),
+            "provider_submission_state_file": (
+                (exec_result.metadata.get("submission_state") or {}).get("file_name")
+                if isinstance(exec_result.metadata.get("submission_state"), dict)
+                else None
+            ),
+            "provider_submission_state_sha256": (
+                (exec_result.metadata.get("submission_state") or {}).get("sha256")
+                if isinstance(exec_result.metadata.get("submission_state"), dict)
+                else None
+            ),
+        }
 
-        # Step 4: Write output image
+        # Step 4: Write output image. Provider-original PNG bytes are preserved
+        # verbatim when supplied so embedded Content Credentials are not lost.
         with timed("write_output"):
-            output_path = put_image("output", "output.png", exec_result.image)
+            if (
+                exec_result.original_bytes is not None
+                and exec_result.original_format == "PNG"
+            ):
+                output_path = run_dir / "output.png"
+                save_bytes_exclusive(exec_result.original_bytes, output_path)
+                artifacts["output"] = {
+                    "path": "output.png",
+                    "sha256": sha256_file(output_path),
+                    "size_bytes": output_path.stat().st_size,
+                    "format": "PNG (provider-original bytes preserved)",
+                    "provider_original_bytes_preserved": True,
+                }
+            else:
+                output_path = put_image("output", "output.png", exec_result.image)
 
         stage = "write_manifest"
         finish(RUN_STATUS_SUCCEEDED)

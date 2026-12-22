@@ -51,6 +51,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scenes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Scenes */
+        get: operations["scenes_api_v1_scenes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Methods */
+        get: operations["methods_api_v1_methods_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Collection Plan */
+        post: operations["collection_plan_api_v1_collections_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Collections */
+        get: operations["list_collections_api_v1_collections_get"];
+        put?: never;
+        /** Create Collection */
+        post: operations["create_collection_api_v1_collections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/{collection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Collection */
+        get: operations["get_collection_api_v1_collections__collection_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/{collection_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Collection */
+        post: operations["cancel_collection_api_v1_collections__collection_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/{collection_id}/candidates/{candidate_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Collection Decision */
+        post: operations["collection_decision_api_v1_collections__collection_id__candidates__candidate_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collections/{collection_id}/candidates/{candidate_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Collection Regenerate */
+        post: operations["collection_regenerate_api_v1_collections__collection_id__candidates__candidate_id__regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads": {
         parameters: {
             query?: never;
@@ -439,6 +576,46 @@ export interface components {
             pricing?: components["schemas"]["CloudPricing"] | null;
             /** Disclosure */
             disclosure?: string | null;
+            /** Model Capabilities */
+            model_capabilities?: components["schemas"]["CloudModelCapability"][];
+        };
+        /** BackgroundFitInfo */
+        BackgroundFitInfo: {
+            /**
+             * Policy
+             * @enum {string}
+             */
+            policy: "unchanged_matching_dimensions" | "cover_crop";
+            /** Source Size */
+            source_size: number[];
+            /** Target Size */
+            target_size: number[];
+            /** Resized */
+            resized: boolean;
+            /**
+             * Stretched
+             * @default false
+             */
+            stretched: boolean;
+            /** Alignment */
+            alignment?: string | null;
+            /** Interpolation */
+            interpolation?: string | null;
+            /**
+             * Retained Source Area Fraction
+             * @default 1
+             */
+            retained_source_area_fraction: number;
+            /**
+             * Cropped Source Area Fraction
+             * @default 0
+             */
+            cropped_source_area_fraction: number;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** BackgroundOption */
         BackgroundOption: {
@@ -518,6 +695,11 @@ export interface components {
             max_upload_bytes: number;
             /** Max Image Pixels */
             max_image_pixels: number;
+            /**
+             * Max Source Image Pixels
+             * @default 64000000
+             */
+            max_source_image_pixels: number;
             /** Max Job Input Bytes */
             max_job_input_bytes: number;
             /** Max Job Input Pixels */
@@ -538,6 +720,11 @@ export interface components {
             alpha_defaults: {
                 [key: string]: number;
             };
+            /**
+             * Fixture Mode
+             * @default false
+             */
+            fixture_mode: boolean;
         };
         /** CloudCostAuthorization */
         CloudCostAuthorization: {
@@ -563,6 +750,80 @@ export interface components {
              */
             reference_transfer_acknowledged: boolean;
         };
+        /** CloudModelCapability */
+        CloudModelCapability: {
+            /** Model */
+            model: string;
+            /** Label */
+            label: string;
+            /** Modes */
+            modes?: string[];
+            /** Operations */
+            operations?: string[];
+            /**
+             * Supports Text To Image
+             * @default true
+             */
+            supports_text_to_image: boolean;
+            /**
+             * Supports Reference Edit
+             * @default false
+             */
+            supports_reference_edit: boolean;
+            /**
+             * Supports Mask
+             * @default false
+             */
+            supports_mask: boolean;
+            /**
+             * Max Reference Images
+             * @default 0
+             */
+            max_reference_images: number;
+            /**
+             * Supports Seed
+             * @default false
+             */
+            supports_seed: boolean;
+            /**
+             * Supports Steps
+             * @default false
+             */
+            supports_steps: boolean;
+            /**
+             * Supports Guidance
+             * @default false
+             */
+            supports_guidance: boolean;
+            /**
+             * Supports Quantization
+             * @default false
+             */
+            supports_quantization: boolean;
+            /** Min Width */
+            min_width?: number | null;
+            /** Max Width */
+            max_width?: number | null;
+            /** Min Height */
+            min_height?: number | null;
+            /** Max Height */
+            max_height?: number | null;
+            /** Min Pixels */
+            min_pixels?: number | null;
+            /** Max Pixels */
+            max_pixels?: number | null;
+            /** Max Aspect Ratio */
+            max_aspect_ratio?: number | null;
+            /** Dimension Multiple Of */
+            dimension_multiple_of?: number | null;
+            /** Output Formats */
+            output_formats?: string[];
+            pricing?: components["schemas"]["CloudPricing"] | null;
+            /** Pricing Tiers */
+            pricing_tiers?: components["schemas"]["PricingTier"][];
+            /** Notes */
+            notes?: string[];
+        };
         /** CloudPricing */
         CloudPricing: {
             /** Provider */
@@ -580,6 +841,500 @@ export interface components {
             currency: string;
             /** Basis */
             basis: string;
+            /** Pricing Tiers */
+            pricing_tiers?: components["schemas"]["PricingTier"][];
+        };
+        /** Collection */
+        Collection: {
+            /** Id */
+            id: string;
+            /**
+             * Name
+             * @default Untitled collection
+             */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "partial" | "failed" | "cancelled";
+            /** Created At */
+            created_at: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            plan: components["schemas"]["CollectionPlan"];
+            cloud_authorization?: components["schemas"]["CollectionCloudAuthorization"] | null;
+            /** Candidates */
+            candidates: components["schemas"]["CollectionCandidate"][];
+            /** Decisions */
+            decisions?: components["schemas"]["CollectionDecisionRecord"][];
+            /** Events */
+            events?: components["schemas"]["CollectionEvent"][];
+            /** Current Candidate Id */
+            current_candidate_id?: string | null;
+        };
+        /** CollectionAdvancedInput */
+        CollectionAdvancedInput: {
+            /**
+             * Seed
+             * @default 42
+             */
+            seed: number;
+            /**
+             * Steps
+             * @default 16
+             */
+            steps: number;
+            /**
+             * Width
+             * @default 768
+             */
+            width: number;
+            /**
+             * Height
+             * @default 1024
+             */
+            height: number;
+            /**
+             * Quantization
+             * @default q8
+             * @enum {string}
+             */
+            quantization: "q8" | "q4" | "bf16";
+            shadow?: components["schemas"]["ShadowInput"];
+            alpha_policy?: components["schemas"]["AlphaPolicyInput"];
+        };
+        /** CollectionBackgroundInfo */
+        CollectionBackgroundInfo: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "upload" | "archive";
+            /** Label */
+            label: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Sha256 */
+            sha256: string;
+            fit_preview?: components["schemas"]["BackgroundFitInfo"] | null;
+        };
+        /** CollectionCandidate */
+        CollectionCandidate: {
+            /** Id */
+            id: string;
+            /** Position */
+            position: number;
+            /** Label */
+            label: string;
+            /** Method Id */
+            method_id: string;
+            /** Method Label */
+            method_label: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "fidelity" | "creative" | "hybrid";
+            /** Backend */
+            backend: string;
+            /** Model */
+            model?: string | null;
+            /** Quantization */
+            quantization?: string | null;
+            /** Seed */
+            seed?: number | null;
+            /** Steps */
+            steps?: number | null;
+            /** Width */
+            width?: number | null;
+            /** Height */
+            height?: number | null;
+            /** Scene Id */
+            scene_id: string;
+            /** Scene Name */
+            scene_name: string;
+            /** Scene Version */
+            scene_version: string;
+            /**
+             * Scene Mode
+             * @enum {string}
+             */
+            scene_mode: "style_consistent" | "scene_guided" | "scene_locked";
+            /**
+             * Estimated Credits
+             * @default 0
+             */
+            estimated_credits: number;
+            /**
+             * Estimated Usd
+             * @default 0
+             */
+            estimated_usd: number;
+            /**
+             * Requires Reference Transfer
+             * @default false
+             */
+            requires_reference_transfer: boolean;
+            /**
+             * Deterministic
+             * @default false
+             */
+            deterministic: boolean;
+            /**
+             * Origin
+             * @default planned
+             * @enum {string}
+             */
+            origin: "planned" | "regenerated";
+            /** Regenerated From */
+            regenerated_from?: string | null;
+            /**
+             * Status
+             * @default pending
+             * @enum {string}
+             */
+            status: "pending" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /** Job Id */
+            job_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Output Sha256 */
+            output_sha256?: string | null;
+            /** Output Width */
+            output_width?: number | null;
+            /** Output Height */
+            output_height?: number | null;
+            error?: components["schemas"]["JobError"] | null;
+            cost?: components["schemas"]["JobCost"] | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+        };
+        /** CollectionCandidatePlanItem */
+        CollectionCandidatePlanItem: {
+            /** Id */
+            id: string;
+            /** Position */
+            position: number;
+            /** Label */
+            label: string;
+            /** Method Id */
+            method_id: string;
+            /** Method Label */
+            method_label: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "fidelity" | "creative" | "hybrid";
+            /** Backend */
+            backend: string;
+            /** Model */
+            model?: string | null;
+            /** Quantization */
+            quantization?: string | null;
+            /** Seed */
+            seed?: number | null;
+            /** Steps */
+            steps?: number | null;
+            /** Width */
+            width?: number | null;
+            /** Height */
+            height?: number | null;
+            /** Scene Id */
+            scene_id: string;
+            /** Scene Name */
+            scene_name: string;
+            /** Scene Version */
+            scene_version: string;
+            /**
+             * Scene Mode
+             * @enum {string}
+             */
+            scene_mode: "style_consistent" | "scene_guided" | "scene_locked";
+            /**
+             * Estimated Credits
+             * @default 0
+             */
+            estimated_credits: number;
+            /**
+             * Estimated Usd
+             * @default 0
+             */
+            estimated_usd: number;
+            /**
+             * Requires Reference Transfer
+             * @default false
+             */
+            requires_reference_transfer: boolean;
+            /**
+             * Deterministic
+             * @default false
+             */
+            deterministic: boolean;
+        };
+        /** CollectionCloudAuthorization */
+        CollectionCloudAuthorization: {
+            /**
+             * Provider
+             * @constant
+             */
+            provider: "bfl";
+            /**
+             * Acknowledged
+             * @default false
+             */
+            acknowledged: boolean;
+            /** Max Authorized Usd */
+            max_authorized_usd: number;
+            /**
+             * Reference Transfer Acknowledged
+             * @default false
+             */
+            reference_transfer_acknowledged: boolean;
+        };
+        /** CollectionCreateRequest */
+        CollectionCreateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Reference Upload Id */
+            reference_upload_id: string;
+            scene: components["schemas"]["CollectionSceneInput"];
+            /** Methods */
+            methods: components["schemas"]["CollectionMethodSelection"][];
+            advanced?: components["schemas"]["CollectionAdvancedInput"];
+            /** Background Upload Id */
+            background_upload_id?: string | null;
+            historical_background?: components["schemas"]["HistoricalBackgroundInput"] | null;
+            cloud_cost_authorization?: components["schemas"]["CollectionCloudAuthorization"] | null;
+            /** Expected Plan Hash */
+            expected_plan_hash?: string | null;
+        };
+        /** CollectionDecisionRecord */
+        CollectionDecisionRecord: {
+            /** Id */
+            id: string;
+            /** Collection Id */
+            collection_id: string;
+            /** Candidate Id */
+            candidate_id: string;
+            /** Candidate Run Id */
+            candidate_run_id: string;
+            /** Candidate Sha256 */
+            candidate_sha256: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approved" | "rejected";
+            /** Reviewer */
+            reviewer: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Scope
+             * @default collection_identity_review
+             * @constant
+             */
+            scope: "collection_identity_review";
+            /**
+             * Commercial Publication Approval
+             * @default false
+             * @constant
+             */
+            commercial_publication_approval: false;
+        };
+        /** CollectionDecisionRequest */
+        CollectionDecisionRequest: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approved" | "rejected";
+            /** Reviewer */
+            reviewer: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** CollectionEvent */
+        CollectionEvent: {
+            /** Seq */
+            seq: number;
+            /** At */
+            at: string;
+            /** Type */
+            type: string;
+            /** Candidate Id */
+            candidate_id?: string | null;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+        };
+        /** CollectionMethodSelection */
+        CollectionMethodSelection: {
+            /** Method Id */
+            method_id: string;
+            /** Candidate Count */
+            candidate_count: number;
+        };
+        /** CollectionPlan */
+        CollectionPlan: {
+            /** Plan Hash */
+            plan_hash: string;
+            /**
+             * Name
+             * @default Untitled collection
+             */
+            name: string;
+            reference: components["schemas"]["CollectionReferenceInfo"];
+            scene: components["schemas"]["CollectionSceneSnapshot"];
+            background?: components["schemas"]["CollectionBackgroundInfo"] | null;
+            /** Methods */
+            methods: components["schemas"]["CollectionMethodSelection"][];
+            /** Candidates */
+            candidates: components["schemas"]["CollectionCandidatePlanItem"][];
+            /** Candidate Count */
+            candidate_count: number;
+            /**
+             * Estimated Credits
+             * @default 0
+             */
+            estimated_credits: number;
+            /**
+             * Estimated Usd
+             * @default 0
+             */
+            estimated_usd: number;
+            /**
+             * Cloud Authorization Required
+             * @default false
+             */
+            cloud_authorization_required: boolean;
+            /**
+             * Reference Transfer Required
+             * @default false
+             */
+            reference_transfer_required: boolean;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** CollectionReferenceInfo */
+        CollectionReferenceInfo: {
+            /** Upload Id */
+            upload_id: string;
+            /** Display Name */
+            display_name: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Original Width
+             * @default 0
+             */
+            original_width: number;
+            /**
+             * Original Height
+             * @default 0
+             */
+            original_height: number;
+            /**
+             * Normalized Width
+             * @default 0
+             */
+            normalized_width: number;
+            /**
+             * Normalized Height
+             * @default 0
+             */
+            normalized_height: number;
+            /**
+             * Original Sha256
+             * @default
+             */
+            original_sha256: string;
+            /**
+             * Normalized Sha256
+             * @default
+             */
+            normalized_sha256: string;
+            /**
+             * Original Size Bytes
+             * @default 0
+             */
+            original_size_bytes: number;
+            /**
+             * Normalized Size Bytes
+             * @default 0
+             */
+            normalized_size_bytes: number;
+            normalization?: components["schemas"]["UploadNormalizationInfo"] | null;
+        };
+        /** CollectionRegenerateRequest */
+        CollectionRegenerateRequest: {
+            /** Expected Candidate Sha256 */
+            expected_candidate_sha256?: string | null;
+            cloud_cost_authorization?: components["schemas"]["CollectionCloudAuthorization"] | null;
+        };
+        /** CollectionSceneInput */
+        CollectionSceneInput: {
+            /** Scene Id */
+            scene_id: string;
+            /**
+             * Mode
+             * @default style_consistent
+             * @enum {string}
+             */
+            mode: "style_consistent" | "scene_guided" | "scene_locked";
+            custom_prompt?: components["schemas"]["BriefInput"] | null;
+            scene_only_prompt?: components["schemas"]["SceneOnlyPromptInput"] | null;
+        };
+        /** CollectionSceneSnapshot */
+        CollectionSceneSnapshot: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: string;
+            /** Name */
+            name: string;
+            /** Tagline */
+            tagline: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "style_consistent" | "scene_guided" | "scene_locked";
+            /** Custom */
+            custom: boolean;
+            prompt: components["schemas"]["BriefInput"];
+            /** Compiled Prompt */
+            compiled_prompt: string;
+            scene_only_prompt?: components["schemas"]["SceneOnlyPromptInput"];
+            /**
+             * Scene Only Compiled Prompt
+             * @default
+             */
+            scene_only_compiled_prompt: string;
         };
         /** EvaluationAnnotationSnapshot */
         EvaluationAnnotationSnapshot: {
@@ -785,6 +1540,42 @@ export interface components {
              */
             evidence: string;
         };
+        /**
+         * GeneratedSceneProvenance
+         * @description Provenance for a privately generated scene-library photograph.
+         */
+        GeneratedSceneProvenance: {
+            /** Generation Id */
+            generation_id?: string | null;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Artifact Key
+             * @default output
+             */
+            artifact_key: string;
+            /** Seed */
+            seed?: number | null;
+            /** Steps */
+            steps?: number | null;
+            /** Width */
+            width?: number | null;
+            /** Height */
+            height?: number | null;
+            /** Model */
+            model?: string | null;
+            /** Quantization */
+            quantization?: string | null;
+            /** Prompt Sha256 */
+            prompt_sha256?: string | null;
+            /** Generated At */
+            generated_at?: string | null;
+            /**
+             * Visibility
+             * @default private_review_pending_publication_rights_review
+             */
+            visibility: string;
+        };
         /** GenerationJob */
         GenerationJob: {
             /** Id */
@@ -829,6 +1620,7 @@ export interface components {
             /** Reference Upload Ids */
             reference_upload_ids?: string[];
             brief?: components["schemas"]["BriefInput"];
+            scene_only_brief?: components["schemas"]["SceneOnlyPromptInput"] | null;
             /** Backend */
             backend?: string | null;
             /** Model */
@@ -1011,6 +1803,73 @@ export interface components {
             /** Candidate Run Id */
             candidate_run_id?: string | null;
         };
+        /** MethodOption */
+        MethodOption: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "fidelity" | "creative" | "hybrid";
+            /** Backend */
+            backend: string;
+            /** Model */
+            model?: string | null;
+            /** Quantization */
+            quantization?: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Max Candidates
+             * @default 4
+             */
+            max_candidates: number;
+            /** Scene Modes */
+            scene_modes: ("style_consistent" | "scene_guided" | "scene_locked")[];
+            /**
+             * Requires Background
+             * @default false
+             */
+            requires_background: boolean;
+            /**
+             * Requires Reference Transfer Authorization
+             * @default false
+             */
+            requires_reference_transfer_authorization: boolean;
+            /**
+             * Requires Cost Authorization
+             * @default false
+             */
+            requires_cost_authorization: boolean;
+            pricing?: components["schemas"]["CloudPricing"] | null;
+            /**
+             * Deterministic
+             * @default false
+             */
+            deterministic: boolean;
+            /**
+             * Supports Seed
+             * @default true
+             */
+            supports_seed: boolean;
+            /**
+             * Supports Steps
+             * @default true
+             */
+            supports_steps: boolean;
+            /**
+             * Supports Guidance
+             * @default false
+             */
+            supports_guidance: boolean;
+        };
         /** Metric */
         Metric: {
             /** Name */
@@ -1047,6 +1906,22 @@ export interface components {
             outer: number[][];
             /** Holes */
             holes?: number[][][];
+        };
+        /** PricingTier */
+        PricingTier: {
+            /** Tier */
+            tier: string;
+            /** Max Output Pixels */
+            max_output_pixels: number;
+            /** Credits */
+            credits: number;
+            /** Usd */
+            usd: number;
+            /**
+             * Currency
+             * @default USD
+             */
+            currency: string;
         };
         /** ReferenceOption */
         ReferenceOption: {
@@ -1140,6 +2015,129 @@ export interface components {
             /** Artifacts */
             artifacts?: components["schemas"]["Artifact"][];
         };
+        /** SceneModeSupport */
+        SceneModeSupport: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "style_consistent" | "scene_guided" | "scene_locked";
+            /** Label */
+            label: string;
+            /** Supported */
+            supported: boolean;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * SceneOnlyPromptInput
+         * @description Explicit product-free empty-scene description (M6.2 contract).
+         */
+        SceneOnlyPromptInput: {
+            /**
+             * Contract
+             * @default objectloom.scene_only_brief.v1
+             * @constant
+             */
+            contract: "objectloom.scene_only_brief.v1";
+            /**
+             * Scene
+             * @default
+             */
+            scene: string;
+            /**
+             * Surface
+             * @default
+             */
+            surface: string;
+            /**
+             * Lighting
+             * @default
+             */
+            lighting: string;
+            /**
+             * Composition
+             * @default
+             */
+            composition: string;
+            /**
+             * Mood
+             * @default
+             */
+            mood: string;
+            /** Raw Prompt */
+            raw_prompt?: string | null;
+        };
+        /** ScenePreset */
+        ScenePreset: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: string;
+            /** Name */
+            name: string;
+            /** Tagline */
+            tagline: string;
+            /** Description */
+            description: string;
+            /**
+             * Material
+             * @default
+             */
+            material: string;
+            /**
+             * Atmosphere
+             * @default
+             */
+            atmosphere: string;
+            /**
+             * Lighting
+             * @default
+             */
+            lighting: string;
+            /**
+             * Preview Image
+             * @default
+             */
+            preview_image: string;
+            /**
+             * Preview Kind
+             * @default procedural_illustration
+             * @enum {string}
+             */
+            preview_kind: "procedural_illustration" | "generated_photograph";
+            /**
+             * Preview Note
+             * @default Original procedural illustration of scene direction; not a fixed background.
+             */
+            preview_note: string;
+            generated_scene?: components["schemas"]["GeneratedSceneProvenance"] | null;
+            /**
+             * Custom
+             * @default false
+             */
+            custom: boolean;
+            /**
+             * Default Mode
+             * @default style_consistent
+             * @enum {string}
+             */
+            default_mode: "style_consistent" | "scene_guided" | "scene_locked";
+            prompt: components["schemas"]["BriefInput"];
+            /**
+             * Compiled Prompt
+             * @default
+             */
+            compiled_prompt: string;
+            scene_only_prompt?: components["schemas"]["SceneOnlyPromptInput"];
+            /**
+             * Scene Only Compiled Prompt
+             * @default
+             */
+            scene_only_compiled_prompt: string;
+            /** Modes */
+            modes: components["schemas"]["SceneModeSupport"][];
+        };
         /** ShadowInput */
         ShadowInput: {
             /**
@@ -1203,6 +2201,96 @@ export interface components {
             sha256: string;
             /** Media Type */
             media_type: string;
+            /**
+             * Original Width
+             * @default 0
+             */
+            original_width: number;
+            /**
+             * Original Height
+             * @default 0
+             */
+            original_height: number;
+            /**
+             * Normalized Width
+             * @default 0
+             */
+            normalized_width: number;
+            /**
+             * Normalized Height
+             * @default 0
+             */
+            normalized_height: number;
+            /**
+             * Original Sha256
+             * @default
+             */
+            original_sha256: string;
+            /**
+             * Normalized Sha256
+             * @default
+             */
+            normalized_sha256: string;
+            /**
+             * Original Size Bytes
+             * @default 0
+             */
+            original_size_bytes: number;
+            /**
+             * Normalized Size Bytes
+             * @default 0
+             */
+            normalized_size_bytes: number;
+            /**
+             * Normalized Media Type
+             * @default
+             */
+            normalized_media_type: string;
+            /**
+             * Normalized Display Name
+             * @default
+             */
+            normalized_display_name: string;
+            normalization?: components["schemas"]["UploadNormalizationInfo"] | null;
+        };
+        /** UploadNormalizationInfo */
+        UploadNormalizationInfo: {
+            /** Applied */
+            applied: boolean;
+            /** Resized */
+            resized: boolean;
+            /** Exif Transposed */
+            exif_transposed: boolean;
+            /** Original Width */
+            original_width: number;
+            /** Original Height */
+            original_height: number;
+            /** Oriented Width */
+            oriented_width: number;
+            /** Oriented Height */
+            oriented_height: number;
+            /** Normalized Width */
+            normalized_width: number;
+            /** Normalized Height */
+            normalized_height: number;
+            /** Scale */
+            scale: number;
+            /** Resampling */
+            resampling?: string | null;
+            /** Exif Orientation */
+            exif_orientation?: number | null;
+            /** Source Mode */
+            source_mode: string;
+            /** Color Policy */
+            color_policy: string;
+            /** Output Media Type */
+            output_media_type: string;
+            /** Max Source Pixels */
+            max_source_pixels: number;
+            /** Max Working Pixels */
+            max_working_pixels: number;
+            /** Max Dimension */
+            max_dimension: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -1282,6 +2370,268 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackgroundOption"][];
+                };
+            };
+        };
+    };
+    scenes_api_v1_scenes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenePreset"][];
+                };
+            };
+        };
+    };
+    methods_api_v1_methods_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MethodOption"][];
+                };
+            };
+        };
+    };
+    collection_plan_api_v1_collections_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionPlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_collections_api_v1_collections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"][];
+                };
+            };
+        };
+    };
+    create_collection_api_v1_collections_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_collection_api_v1_collections__collection_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_collection_api_v1_collections__collection_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    collection_decision_api_v1_collections__collection_id__candidates__candidate_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectionDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    collection_regenerate_api_v1_collections__collection_id__candidates__candidate_id__regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CollectionRegenerateRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

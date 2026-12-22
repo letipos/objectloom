@@ -32,12 +32,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from objectloom.backends.bfl_flux31 import validate_flux31_dimensions
 from objectloom.backends.mflux import MFLUX_QUANTIZATION_MAP, MFLUX_SUPPORTED_MODELS
 from objectloom.contracts import (
     DEFAULT_CREATIVE_MODEL_CLOUD,
+    FLUX31_QUALITY_MODEL_CLOUD,
     AlphaPolicy,
     CreativeBrief,
     InvalidInputError,
+    ObjectloomError,
+    SceneOnlyBrief,
     ShadowParameters,
     SupportAnchor,
 )
@@ -53,6 +57,9 @@ from .capabilities import (
     MAX_JOB_INPUT_PIXELS,
     MIN_DIMENSION,
     cloud_credential_available,
+    cloud_estimate_for_model,
+    cloud_model_supports_seed,
+    cloud_model_supports_steps,
     cloud_opt_in_enabled,
     studio_capabilities,
 )
@@ -125,6 +132,41 @@ def _compile_brief(request: GenerationRequest) -> str:
         raise StudioError("invalid_input", str(exc), 400) from None
 
 
+def _has_scene_only_content(request: GenerationRequest) -> bool:
+    brief = request.scene_only_brief
+    if brief is None:
+        return False
+    if brief.raw_prompt is not None and brief.raw_prompt.strip():
+        return True
+    return any(
+        bool(getattr(brief, name).strip())
+        for name in ("scene", "surface", "lighting", "composition", "mood")
+    )
+
+
+def _compile_scene_only_brief(request: GenerationRequest) -> str:
+    brief = request.scene_only_brief
+    if brief is None:
+        raise StudioError(
+            "invalid_input",
+            "Hybrid generated scenes require an explicit scene-only brief "
+            "(scene_only_brief). Legacy creative/product briefs are not accepted "
+            "for empty-scene generation (FC-01).",
+            400,
+        )
+    try:
+        return SceneOnlyBrief(
+            scene=brief.scene,
+            surface=brief.surface,
+            lighting=brief.lighting,
+            composition=brief.composition,
+            mood=brief.mood,
+            raw_prompt=brief.raw_prompt,
+        ).compile_prompt()
+    except InvalidInputError as exc:
+        raise StudioError("invalid_input", str(exc), 400) from None
+
+
 def _normalize_backend(value: str | None, allow_cloud: bool) -> str:
     canonical = (value or "").lower().strip()
     if canonical in CLOUD_BACKENDS:
@@ -154,28 +196,58 @@ def _normalize_backend(value: str | None, allow_cloud: bool) -> str:
     )
 
 
-def _resolve_cloud_model(request: GenerationRequest) -> str:
+def _resolve_cloud_model(
+    request: GenerationRequest, *, reference_count: int | None = None
+) -> str:
     model = request.model.strip() if request.model else None
     if model == "":
         model = None
-    if model is not None and model != DEFAULT_CREATIVE_MODEL_CLOUD:
+    supported = {DEFAULT_CREATIVE_MODEL_CLOUD, FLUX31_QUALITY_MODEL_CLOUD}
+    if model is not None and model not in supported:
         raise StudioError(
             "invalid_input",
-            f"Unsupported cloud model. Supported model: {DEFAULT_CREATIVE_MODEL_CLOUD}.",
+            "Unsupported cloud model. Supported models: "
+            f"{DEFAULT_CREATIVE_MODEL_CLOUD}, {FLUX31_QUALITY_MODEL_CLOUD}.",
             400,
         )
+    resolved = model or DEFAULT_CREATIVE_MODEL_CLOUD
     if request.quantization:
         raise StudioError(
             "invalid_input",
             "BFL cloud backend does not accept quantization parameters.",
             400,
         )
-    return model or DEFAULT_CREATIVE_MODEL_CLOUD
+    if resolved == FLUX31_QUALITY_MODEL_CLOUD:
+        if request.mode != "creative":
+            raise StudioError(
+                "invalid_input",
+                "FLUX 3.1 Image Quality is supported only for Creative reference editing in this milestone.",
+                400,
+            )
+        refs = (
+            reference_count
+            if reference_count is not None
+            else len(request.reference_upload_ids)
+        )
+        if refs < 1:
+            raise StudioError(
+                "invalid_input",
+                "FLUX 3.1 Image Quality currently supports Creative reference editing only; select at least one reference image.",
+                400,
+            )
+    return resolved
 
 
 def _validate_cloud_authorization(
-    request: GenerationRequest, *, require_reference_disclosure: bool
+    request: GenerationRequest,
+    *,
+    require_reference_disclosure: bool,
+    model: str | None = None,
 ) -> Any:
+    resolved_model = model or request.model or DEFAULT_CREATIVE_MODEL_CLOUD
+    estimate = cloud_estimate_for_model(resolved_model, request.width, request.height)
+    expected_credits = float(estimate["credits"])
+    expected_usd = float(estimate["usd"])
     auth = request.cloud_cost_authorization
     if auth is None:
         raise StudioError(
@@ -194,17 +266,17 @@ def _validate_cloud_authorization(
             400,
         )
     if (
-        abs(auth.estimated_credits - CLOUD_ESTIMATED_CREDITS_PER_IMAGE) > 1e-6
-        or abs(auth.estimated_usd - CLOUD_ESTIMATED_USD_PER_IMAGE) > 1e-6
+        abs(auth.estimated_credits - expected_credits) > 1e-6
+        or abs(auth.estimated_usd - expected_usd) > 1e-6
     ):
         raise StudioError(
             "cost_authorization_mismatch",
             "Authorized estimate does not match the current server estimate "
-            f"({CLOUD_ESTIMATED_CREDITS_PER_IMAGE} credits / "
-            f"USD {CLOUD_ESTIMATED_USD_PER_IMAGE:.3f} per BFL image).",
+            f"({expected_credits} credits / USD {expected_usd:.4f} for "
+            f"{resolved_model} at {request.width}x{request.height}).",
             409,
         )
-    if auth.max_authorized_usd + 1e-9 < CLOUD_ESTIMATED_USD_PER_IMAGE:
+    if auth.max_authorized_usd + 1e-9 < expected_usd:
         raise StudioError(
             "invalid_input",
             "max_authorized_usd must cover the estimated cloud cost.",
@@ -314,7 +386,21 @@ def _validate_anchor(request: GenerationRequest) -> SupportAnchor | None:
         raise StudioError("invalid_input", str(exc), 400) from None
 
 
-def _validate_dimensions(request: GenerationRequest) -> None:
+def _validate_dimensions(
+    request: GenerationRequest, *, cloud_model: str | None = None
+) -> None:
+    if cloud_model == FLUX31_QUALITY_MODEL_CLOUD:
+        if request.width > MAX_DIMENSION or request.height > MAX_DIMENSION:
+            raise StudioError(
+                "invalid_input",
+                f"width and height must not exceed {MAX_DIMENSION} pixels.",
+                400,
+            )
+        try:
+            validate_flux31_dimensions(request.width, request.height)
+        except ObjectloomError as exc:
+            raise StudioError("invalid_input", str(exc), 400) from None
+        return
     capabilities = studio_capabilities()
     multiple = capabilities.dimension_multiple
     for name in ("width", "height"):
@@ -498,6 +584,12 @@ def build_job_spec(
                 "Fidelity mode requires a background image.",
                 400,
             )
+        if _has_brief_content(request) or _has_scene_only_content(request):
+            raise StudioError(
+                "invalid_input",
+                "Fidelity mode does not accept brief or scene prompt inputs.",
+                400,
+            )
         _check_aggregate_inputs(total_pixels, total_bytes)
         alpha = _validate_alpha(request)
         spec = {
@@ -527,17 +619,27 @@ def build_job_spec(
                 "Creative mode does not use a background image.",
                 400,
             )
+        if request.scene_only_brief is not None:
+            raise StudioError(
+                "invalid_input",
+                "Creative mode uses the creative brief; scene_only_brief applies to Hybrid generated scenes.",
+                400,
+            )
         _check_aggregate_inputs(total_pixels, total_bytes)
         prompt = _compile_brief(request)
-        _validate_dimensions(request)
         cloud_auth = None
         if backend == "cloud":
-            model = _resolve_cloud_model(request)
+            model = _resolve_cloud_model(request, reference_count=len(reference_paths))
+            _validate_dimensions(request, cloud_model=model)
             quantization = None
             cloud_auth = _validate_cloud_authorization(
-                request, require_reference_disclosure=bool(reference_paths)
+                request,
+                require_reference_disclosure=bool(reference_paths)
+                or model == FLUX31_QUALITY_MODEL_CLOUD,
+                model=model,
             )
         else:
+            _validate_dimensions(request)
             model, quantization = _resolve_local_model(request)
         spec = {
             "job_id": job_id,
@@ -556,13 +658,15 @@ def build_job_spec(
         }
         if cloud_auth is not None:
             spec["cloud_cost_authorization"] = _cloud_spec_authorization(cloud_auth)
+        effective_seed = request.seed if cloud_model_supports_seed(model) else None
+        effective_steps = request.steps if cloud_model_supports_steps(model) else None
         summary = JobSummary(
             mode="creative",
             backend=backend,
             model=model,
             quantization=quantization,
-            seed=request.seed,
-            steps=request.steps,
+            seed=effective_seed,
+            steps=effective_steps,
             width=request.width,
             height=request.height,
             prompt=prompt,
@@ -584,7 +688,7 @@ def build_job_spec(
                 400,
             )
         _normalize_backend(request.backend, allow_cloud)
-        if _has_brief_content(request):
+        if _has_brief_content(request) or _has_scene_only_content(request):
             raise StudioError(
                 "invalid_input",
                 "Hybrid mode accepts either a supplied background or a scene prompt, not both.",
@@ -600,6 +704,7 @@ def build_job_spec(
             "background_name": background_name,
             "background_provenance": background_provenance,
             "scene_brief": None,
+            "scene_only_brief": None,
             "backend": None,
             "model": None,
             "quantization": None,
@@ -621,15 +726,30 @@ def build_job_spec(
         )
         return spec, summary
 
-    _check_aggregate_inputs(total_pixels, total_bytes)
-    prompt = _compile_brief(request)
     backend = _normalize_backend(request.backend, allow_cloud)
+    if _has_brief_content(request):
+        raise StudioError(
+            "invalid_input",
+            "Hybrid generated scenes require an explicit scene-only brief "
+            "(scene_only_brief). Legacy creative/product briefs are not accepted "
+            "for empty-scene generation (FC-01).",
+            400,
+        )
+    if not _has_scene_only_content(request):
+        raise StudioError(
+            "invalid_input",
+            "Hybrid generated scenes require an explicit scene-only brief "
+            "(scene_only_brief).",
+            400,
+        )
+    _check_aggregate_inputs(total_pixels, total_bytes)
+    prompt = _compile_scene_only_brief(request)
     cloud_auth = None
     if backend == "cloud":
         model = _resolve_cloud_model(request)
         quantization = None
         cloud_auth = _validate_cloud_authorization(
-            request, require_reference_disclosure=False
+            request, require_reference_disclosure=False, model=model
         )
     else:
         model, quantization = _resolve_local_model(request)
@@ -641,7 +761,10 @@ def build_job_spec(
         "background": None,
         "background_name": None,
         "background_provenance": None,
-        "scene_brief": request.brief.model_dump(),
+        "scene_brief": None,
+        "scene_only_brief": request.scene_only_brief.model_dump()
+        if request.scene_only_brief is not None
+        else None,
         "backend": backend,
         "model": model,
         "quantization": quantization,

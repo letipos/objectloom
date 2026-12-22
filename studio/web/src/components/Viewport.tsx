@@ -37,6 +37,7 @@ export function Viewport({
   center,
   onCenter,
   wipe,
+  src,
 }: {
   id: string;
   art: Artifact;
@@ -45,6 +46,7 @@ export function Viewport({
   center: Center;
   onCenter: (c: Center) => void;
   wipe?: { key: string; position: number };
+  src?: string;
 }) {
   const area = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; center: Center } | null>(null);
@@ -132,7 +134,16 @@ export function Viewport({
             top: h > size.h ? -center.y * dy : (size.h - h) / 2,
           }}
         >
-          <Photo id={id} role={art.key} alt={label} />
+          {src ? (
+            <img
+              className="photo-img"
+              src={src}
+              alt={label}
+              draggable={false}
+            />
+          ) : (
+            <Photo id={id} role={art.key} alt={label} />
+          )}
           {wipe && (
             <div
               className="wipe-layer"

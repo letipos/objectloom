@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw
 
 from objectloom.backends.base import BackendExecutionResult
 from objectloom.contracts import (
+    FLUX31_QUALITY_MODEL_CLOUD,
     AuthenticationError,
     BackendCapabilities,
     BackendError,
@@ -28,6 +29,8 @@ from objectloom.contracts import (
 )
 
 SLEEP = re.compile(r"SLEEP_(\d+(?:\.\d+)?)")
+FAIL_SEED = re.compile(r"FAIL_SEED_(\d+)")
+FAIL_CLOUD_SEED = re.compile(r"FAIL_CLOUD_SEED_(\d+)")
 
 
 class FakeSegmenter:
@@ -82,6 +85,9 @@ class FakeBackend:
             time.sleep(min(float(sleep_match.group(1)), 20.0))
         if "FAIL_TEST" in effective_prompt:
             raise BackendError("Test backend fixture failure.")
+        fail_seed = FAIL_SEED.search(effective_prompt)
+        if fail_seed and request.seed == int(fail_seed.group(1)):
+            raise BackendError("Test backend fixture failure for selected seed.")
         started = time.perf_counter()
         seed = request.seed
         base = (
@@ -131,7 +137,7 @@ class FakeCloudBackend:
     def get_capabilities(self) -> BackendCapabilities:
         return BackendCapabilities(
             backend_name="bfl-api",
-            supported_models=("flux-3-image-klein",),
+            supported_models=("flux-3-image-klein", FLUX31_QUALITY_MODEL_CLOUD),
             supports_text_to_image=True,
             supports_reference_edit=True,
             max_reference_images=10,
@@ -166,6 +172,21 @@ class FakeCloudBackend:
                     "currency": "USD",
                 },
             )
+        fail_seed = FAIL_CLOUD_SEED.search(effective_prompt)
+        if fail_seed and request.seed == int(fail_seed.group(1)):
+            raise CloudBackendError(
+                "Simulated BFL cloud provider failure for selected seed.",
+                request_id="req-cloud-test-fail-seed",
+                cost={
+                    "status": "estimated",
+                    "provider_credits": None,
+                    "estimated_usd": 0.009,
+                    "reconciled_usd": None,
+                    "direct_api_cost_usd": 0.009,
+                    "economic_cost_usd": 0.009,
+                    "currency": "USD",
+                },
+            )
         sleep_match = SLEEP.search(effective_prompt)
         if sleep_match:
             time.sleep(min(float(sleep_match.group(1)), 20.0))
@@ -181,35 +202,84 @@ class FakeCloudBackend:
             ],
             fill=(205, 180, 150),
         )
-        metadata = {
+        is_flux31 = request.model == FLUX31_QUALITY_MODEL_CLOUD
+        model_name = FLUX31_QUALITY_MODEL_CLOUD if is_flux31 else "flux-3-image-klein"
+        provider_request_id = (
+            f"req-cloud31-test-{request.width}-{request.height}"
+            if is_flux31
+            else f"req-cloud-test-{request.seed}"
+        )
+        metadata: dict[str, object] = {
             "test_fixture": True,
             "bfl_key_present": bool(os.environ.get("BFL_API_KEY")),
             "backend": "bfl-api",
-            "request_id": f"req-cloud-test-{request.seed}",
-            "model": "flux-3-image-klein",
+            "request_id": provider_request_id,
+            "model": model_name,
             "is_reference_edit": bool(request.references),
             "reference_count": len(request.references),
             "upsampled_prompt": None,
             "parameters": {
                 "width": request.width,
                 "height": request.height,
-                "steps": request.steps,
-                "seed": request.seed,
                 "image_count": len(request.references),
+                **(
+                    {
+                        "mode": "quality",
+                        "output_format": "png",
+                        "grounding": "off",
+                        "seed_sent": False,
+                        "steps_sent": False,
+                    }
+                    if is_flux31
+                    else {"steps": request.steps, "seed": request.seed}
+                ),
             },
         }
+        if is_flux31:
+            metadata.update(
+                {
+                    "adapter": "bfl-flux31-quality",
+                    "mode": "quality",
+                    "requested_parameters": {
+                        "model": model_name,
+                        "width": request.width,
+                        "height": request.height,
+                        "reference_count": len(request.references),
+                        "seed": request.seed,
+                        "steps": request.steps,
+                    },
+                    "effective_parameters": {
+                        "width": request.width,
+                        "height": request.height,
+                        "mode": "quality",
+                        "output_format": "png",
+                        "grounding": "off",
+                        "images_count": len(request.references),
+                        "seed_sent": False,
+                        "steps_sent": False,
+                        "guidance_sent": False,
+                    },
+                    "effective_seed": None,
+                    "effective_steps": None,
+                    "omitted_unsupported_controls": ["seed", "steps", "guidance"],
+                    "provider_reported_duration_seconds": 1.0,
+                    "provider_reported_seed": None,
+                }
+            )
+        credits = 2.5 if is_flux31 else 0.8
+        usd = 0.025 if is_flux31 else 0.008
         return BackendExecutionResult(
             image=image,
-            model_name="flux-3-image-klein",
+            model_name=model_name,
             init_seconds=0.0,
             inference_seconds=round(time.perf_counter() - started, 4),
             cost={
                 "status": "measured",
-                "provider_credits": 0.8,
-                "estimated_usd": 0.008,
+                "provider_credits": credits,
+                "estimated_usd": usd,
                 "reconciled_usd": None,
-                "direct_api_cost_usd": 0.008,
-                "economic_cost_usd": 0.008,
+                "direct_api_cost_usd": usd,
+                "economic_cost_usd": usd,
                 "currency": "USD",
             },
             metadata=metadata,

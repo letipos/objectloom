@@ -8,6 +8,19 @@ const REFERENCE_PNG = Buffer.from(
   "base64",
 );
 
+
+async function openLabWorkspace(page: Page, name: string) {
+  await page
+    .locator(".appbar nav")
+    .getByRole("button", { name: "Lab", exact: true })
+    .click();
+  await expect(page.getByRole("heading", { name: "Lab", exact: true })).toBeVisible();
+  await page
+    .locator(".lab-grid")
+    .getByRole("button", { name, exact: true })
+    .click();
+}
+
 async function waitCloudReady(page: Page) {
   await expect
     .poll(
@@ -27,10 +40,7 @@ test("controlled cloud execution: disclosure, cost authorization, provenance", a
 }) => {
   await waitCloudReady(page);
   await page.goto(`${CLOUD}/`);
-  await page
-    .locator(".appbar nav")
-    .getByRole("button", { name: "New Generation", exact: true })
-    .click();
+  await openLabWorkspace(page, "New Generation");
   await expect(
     page.getByRole("heading", { name: "New Generation" }),
   ).toBeVisible();
@@ -112,10 +122,7 @@ test("controlled cloud execution: disclosure, cost authorization, provenance", a
   expect(JSON.stringify(jobs)).not.toContain("fixture-cloud-test-key");
 
   // The per-job authorization is consumed and must be given again for a new job.
-  await page
-    .locator(".appbar nav")
-    .getByRole("button", { name: "New Generation", exact: true })
-    .click();
+  await openLabWorkspace(page, "New Generation");
   await expect(
     page.getByRole("heading", { name: "New Generation" }),
   ).toBeVisible();

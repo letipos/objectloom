@@ -1,37 +1,50 @@
 import { useState, useEffect } from "react";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import {
-  Aperture,
-  Columns2,
-  Grid2X2,
+  Images,
   ScanLine,
+  SlidersHorizontal,
+  Sparkles,
   HardDrive,
   ChevronDown,
   PanelLeft,
-  Plus,
 } from "lucide-react";
 import { Gallery } from "./components/Gallery";
 import { Studio } from "./components/Studio";
 import { Compare } from "./components/Compare";
 import { Evidence } from "./components/Evidence";
 import { NewGeneration } from "./components/NewGeneration";
+import { CreateCollection } from "./components/CreateCollection";
+import { Collections } from "./components/Collections";
+import { Review } from "./components/Review";
+import { Lab } from "./components/Lab";
 import { Empty, Photo } from "./components/Common";
 import {
+  type Capabilities,
+  type MainWorkspace,
   type Run,
   type Workspace,
-  workspaces,
+  labWorkspaces,
+  mainWorkspaces,
   read,
   isGeneration,
   locationState,
   shortId,
   cover,
 } from "./data";
-const icons = [Aperture, Plus, Columns2, Grid2X2, ScanLine];
+
+const mainIcons: Record<MainWorkspace, typeof Sparkles> = {
+  Create: Sparkles,
+  Collections: Images,
+  Review: ScanLine,
+  Lab: SlidersHorizontal,
+};
 
 export default function App() {
   const [all, setAll] = useState<Run[]>([]),
     [loaded, setLoaded] = useState(false),
     [error, setError] = useState(false);
+  const [fixtureMode, setFixtureMode] = useState<boolean | null>(null);
   const [loc, setLoc] = useState(locationState),
     [showRail, setRail] = useState(false);
   const reduce = useReducedMotion();
@@ -45,6 +58,12 @@ export default function App() {
       .catch(() => {
         if (!c.signal.aborted) setError(true);
       });
+    fetch("/api/v1/capabilities", { signal: c.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((caps: Capabilities | null) => {
+        if (caps) setFixtureMode(caps.fixture_mode === true);
+      })
+      .catch(() => undefined);
     const onHash = () => {
       setLoc(locationState());
       setRail(false);
@@ -62,10 +81,33 @@ export default function App() {
       (r) => r.kind === "creative" && r.backend === "cloud" && r.reference_name,
     ) ??
     runs[0];
-  function go(view: Workspace, id = run?.id) {
+  function go(view: Workspace, id = run?.id, collectionId?: string) {
     const params = new URLSearchParams({ view });
-    if (view !== "New Generation" && id) params.set("run", id);
+    if (view === "Review" || view === "Collections") {
+      if (collectionId) params.set("collection", collectionId);
+    } else if (
+      view !== "New Generation" &&
+      view !== "Create" &&
+      view !== "Lab" &&
+      id
+    ) {
+      params.set("run", id);
+    }
     location.hash = params.toString();
+    setRail(false);
+  }
+  function openMain(view: MainWorkspace) {
+    if (view === "Review") {
+      go("Review", undefined, loc.collectionId ?? undefined);
+    } else {
+      go(view);
+    }
+  }
+  function openCollection(id: string) {
+    location.hash = new URLSearchParams({
+      view: "Collections",
+      collection: id,
+    }).toString();
     setRail(false);
   }
   async function refreshRuns() {
@@ -82,6 +124,11 @@ export default function App() {
     go("Studio", runId);
   }
   const view = loc.view;
+  const isMain = mainWorkspaces.includes(view as MainWorkspace);
+  const mainView: MainWorkspace = isMain
+    ? (view as MainWorkspace)
+    : "Lab";
+  const inLab = labWorkspaces.includes(view as never) || view === "Lab";
   const legacy = run && !isGeneration(run);
   const artifact = run && cover(run);
   return (
@@ -95,13 +142,13 @@ export default function App() {
             <span>Studio</span>
           </div>
           <nav aria-label="Workspaces">
-            {workspaces.map((v, i) => {
-              const Icon = icons[i];
+            {mainWorkspaces.map((v) => {
+              const Icon = mainIcons[v];
               return (
                 <button
                   key={v}
-                  aria-current={view === v ? "page" : undefined}
-                  onClick={() => go(v)}
+                  aria-current={mainView === v ? "page" : undefined}
+                  onClick={() => openMain(v)}
                 >
                   <Icon size={16} />
                   {v}
@@ -111,9 +158,20 @@ export default function App() {
           </nav>
           <span className="local-tag">
             <span className="sage-dot" />
-            Local session
+            {fixtureMode === true
+              ? "Fixture mode"
+              : fixtureMode === false
+                ? "Real local inference"
+                : "Local session"}
           </span>
         </header>
+        {fixtureMode === true && (
+          <div className="fixture-banner" role="status">
+            <span className="sage-dot" />
+            Fixture mode · synthetic outputs · no model inference or paid API
+            calls
+          </div>
+        )}
         {error ? (
           <Empty title="Archive unavailable">
             <button onClick={() => location.reload()}>Reconnect</button>
@@ -128,40 +186,67 @@ export default function App() {
             animate={{ opacity: 1 }}
             transition={{ duration: 0.14 }}
           >
-            {view !== "Gallery" && view !== "New Generation" && run && (
-              <div className="project-strip">
-                <div>
-                  {view === "Studio" && !legacy && (
-                    <button
-                      className="mobile-rail icon-btn"
-                      aria-label="Toggle source rail"
-                      onClick={() => setRail(!showRail)}
-                    >
-                      <PanelLeft size={16} />
-                    </button>
-                  )}
-                  <HardDrive size={14} />
-                  <span>Local archive</span>
-                  <em>/</em>
-                  <strong title={run.title}>{run.title}</strong>
-                </div>
-                <label className="run-picker">
-                  <span>Selected run</span>
-                  <select
-                    aria-label="Selected run"
-                    value={run.id}
-                    onChange={(e) => go(view, e.target.value)}
+            {inLab && (
+              <div className="lab-bar" aria-label="Lab workspaces">
+                <button
+                  className={view === "Lab" ? "active" : ""}
+                  aria-current={view === "Lab" ? "page" : undefined}
+                  onClick={() => go("Lab")}
+                >
+                  Overview
+                </button>
+                {labWorkspaces.map((item) => (
+                  <button
+                    key={item}
+                    className={view === item ? "active" : ""}
+                    aria-current={view === item ? "page" : undefined}
+                    onClick={() => go(item, run?.id)}
                   >
-                    {(legacy ? [run, ...runs] : runs).map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.title} · {shortId(r.id)}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={12} />
-                </label>
+                    {item}
+                  </button>
+                ))}
               </div>
             )}
+            {view !== "Gallery" &&
+              view !== "New Generation" &&
+              view !== "Create" &&
+              view !== "Collections" &&
+              view !== "Review" &&
+              view !== "Lab" &&
+              run && (
+                <div className="project-strip">
+                  <div>
+                    {view === "Studio" && !legacy && (
+                      <button
+                        className="mobile-rail icon-btn"
+                        aria-label="Toggle source rail"
+                        onClick={() => setRail(!showRail)}
+                      >
+                        <PanelLeft size={16} />
+                      </button>
+                    )}
+                    <HardDrive size={14} />
+                    <span>Local archive</span>
+                    <em>/</em>
+                    <strong title={run.title}>{run.title}</strong>
+                  </div>
+                  <label className="run-picker">
+                    <span>Selected run</span>
+                    <select
+                      aria-label="Selected run"
+                      value={run.id}
+                      onChange={(e) => go(view, e.target.value)}
+                    >
+                      {(legacy ? [run, ...runs] : runs).map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.title} · {shortId(r.id)}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={12} />
+                  </label>
+                </div>
+              )}
             {view === "New Generation" && (
               <div className="project-strip generation-strip">
                 <div>
@@ -171,18 +256,40 @@ export default function App() {
                   <strong>New generation</strong>
                 </div>
                 <span className="generation-strip-note">
-                  Configure a new run · historical runs stay unchanged
+                  Single-run engineering controls
                 </span>
               </div>
             )}
-            {view === "Gallery" ? (
+            {view === "Create" ? (
+              <CreateCollection
+                openCollection={openCollection}
+                onRunsChanged={refreshRuns}
+              />
+            ) : view === "Collections" ? (
+              <Collections
+                selectedId={loc.collectionId}
+                mode="collections"
+                fixtureMode={fixtureMode === true}
+                openCollection={openCollection}
+                go={go}
+                onRunsChanged={refreshRuns}
+              />
+            ) : view === "Review" ? (
+              <Review
+                selectedId={loc.collectionId}
+                fixtureMode={fixtureMode === true}
+                go={go}
+                onRunsChanged={refreshRuns}
+              />
+            ) : view === "Lab" ? (
+              <Lab go={go} />
+            ) : view === "Gallery" ? (
               <Gallery runs={all} select={(r) => go("Studio", r.id)} />
             ) : view === "New Generation" ? (
               <NewGeneration go={go} onGenerated={handleGenerated} />
             ) : !run ? (
               <Empty title="Same object. Infinite contexts.">
-                Open Studio from a project with historical runs to inspect its
-                images.
+                Open a workspace from Lab or create a collection.
               </Empty>
             ) : view === "Evidence" ? (
               <Evidence key={run.id} run={run} onRunsChanged={refreshRuns} />
@@ -209,7 +316,12 @@ export default function App() {
         )}
         <footer className="statusbar">
           <span>
-            <span className="sage-dot" /> Local workspace
+            <span className="sage-dot" />{" "}
+            {fixtureMode === true
+              ? "Fixture mode · synthetic preview"
+              : fixtureMode === false
+                ? "Real local inference · cloud disabled"
+                : "Local workspace"}
           </span>
           <span>Same object. Infinite contexts.</span>
         </footer>
