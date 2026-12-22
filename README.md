@@ -1,10 +1,11 @@
 <h1 align="center">Objectloom</h1>
 <p align="center"><strong>Same object. Infinite contexts.</strong></p>
-<p align="center">An identity-aware generative AI studio for product photography.</p>
+<p align="center">An evidence-driven visual AI engine for controllable product photography.</p>
 <p align="center"><code>Developer preview · version 0.1.0a1 · Active development</code></p>
 <p align="center">
   <a href="#three-modes-one-object">Three modes</a> ·
   <a href="#studio">Studio</a> ·
+  <a href="#real-world-case-study">Case study</a> ·
   <a href="#engineering-evidence">Evidence</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#quickstart">Quickstart</a>
@@ -21,6 +22,10 @@
 A product photograph is not just an image. Shape, glaze, texture, proportions and small manufacturing details describe the actual object being sold. Generative models can transform its context beautifully, but they can also change the object itself.
 
 Objectloom makes that trade-off explicit. Rather than treating image generation as a single operation, it brings three approaches together in one local-first application: generative reference editing, deterministic foreground preservation, and a hybrid of generative scene synthesis and controlled composition. Every completed run carries evidence of what was done and what can actually be verified.
+
+## Real-world case study
+
+> **Beyond pixel preservation — Objectloom × Pottery Posner.** A real-world exploratory study across five handmade ceramic products, comparing local compositing and generation with a separate frontier-model research comparator. 86 product outputs, 36 exact protected-region checks and two concrete failure classes that show why pixel equality is insufficient for product identity. [Read the case study](docs/case-studies/pottery-posner/README.md).
 
 ## Three modes, one object
 
@@ -168,19 +173,20 @@ See the [installation and backend guide](docs/QUICKSTART.md) for model provision
 | Empty-scene synthesis and contact shadows | [M3 · Hybrid](docs/M3_HYBRID.md) |
 | Provenance-aware evaluation | [M4 · Evaluation](docs/M4_EVALUATION.md) · [Evaluation framework](docs/EVALUATION_FRAMEWORK.md) |
 | Interactive local-first application | [M5 · Studio](docs/M5_STUDIO.md) |
+| Real-world case study | [Beyond pixel preservation — Objectloom × Pottery Posner](docs/case-studies/pottery-posner/README.md) |
 | Future work | [Roadmap](ROADMAP.md) |
 
 The source lives in `src/objectloom/`, the web client in `studio/web/`, engine tests in `tests/`, and Studio integration tests in `studio/tests/`. Model weights, private research notebooks, references, runtime state and full run archives are not distributed.
 
 ### What's next
 
-The first developer preview (`0.1.0a1`) establishes the engineering foundation. The next research milestone will focus on multiple products, calibrated identity proxies, controlled backend and quantization comparisons, and the limitations of fixed-viewpoint hybrid composition. Adaptive placement and controlled relighting remain research directions rather than current capabilities.
+The first developer preview (`0.1.0a1`) establishes the engineering foundation. The proposed, not-yet-implemented M6 workflow is a product vision — `Reference → Scene → Generate → Compare → Evaluate → Human Review → Export` — not a fully implemented feature set; see the [roadmap](ROADMAP.md#proposed-m6-workflow-not-implemented). Planned research also includes multiple products, calibrated identity proxies, controlled backend and quantization comparisons, and the limitations of fixed-viewpoint hybrid composition. Adaptive placement and controlled relighting remain research directions rather than current capabilities, and no calibrated aggregate identity score exists.
 
 ## License and acknowledgments
 
 Objectloom's original source code and documentation are licensed under the [Apache License, Version 2.0](LICENSE) (Copyright 2026 Leonard Posner). The license covers only that original material. It does **not** cover:
 
-- **Brand assets** in `assets/brand/` and **example media** (photographs, generated outputs and screenshots) in `docs/assets/`. They are published to document the project; no license to reuse them elsewhere is granted, except what the GitHub Terms of Service allow for viewing and forking. AI-generated images are also subject to the terms of the model or service that produced them; see [`docs/assets/PROVENANCE.md`](docs/assets/PROVENANCE.md).
+- **Brand assets** in `assets/brand/` and **example and case-study media** (photographs, generated outputs, screenshots and original PNG artifacts) in `docs/assets/` and `docs/case-studies/pottery-posner/assets/`. They are published to document the project; no license to reuse them elsewhere is granted, except what the GitHub Terms of Service allow for viewing and forking. AI-generated images are also subject to the terms of the model or service that produced them; see [`docs/assets/PROVENANCE.md`](docs/assets/PROVENANCE.md) and [`docs/case-studies/pottery-posner/PROVENANCE.md`](docs/case-studies/pottery-posner/PROVENANCE.md).
 - **Model weights and provider services** (FLUX 3 Image Klein, BiRefNet, the Black Forest Labs API). None are distributed; each has its own license or terms, listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 - **Third-party software** installed by your package manager, which keeps its own license.
 - **Names and logos.** "Objectloom" and "The Field" are unregistered names used by the author. The Apache-2.0 license grants no trademark rights, and no trademark clearance is claimed.

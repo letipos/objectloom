@@ -51,7 +51,7 @@ Objectloom ships no model weights and no provider credentials. Objectloom's Apac
 
 ## 3. Brand assets and example media (not under the Apache-2.0 license)
 
-`assets/brand/` (The Field mark, logos, banner, favicons) and `docs/assets/` (example photographs, generated images, Studio screenshots) are published by the author to document the project and are **not** licensed under Apache-2.0; see the README and [`docs/assets/PROVENANCE.md`](docs/assets/PROVENANCE.md). AI-generated images are additionally subject to the terms of the model or service that produced them. "Objectloom" and "The Field" are unregistered names; the Apache-2.0 license grants no trademark rights, and no trademark clearance is claimed.
+`assets/brand/` (The Field mark, logos, banner, favicons), `docs/assets/` (example photographs, generated images, Studio screenshots) and `docs/case-studies/pottery-posner/assets/` (original PNG artifacts from the case study, including byte-identical provider PNGs retaining Content Credentials) are published by the author to document the project and are **not** licensed under Apache-2.0; see the README, [`docs/assets/PROVENANCE.md`](docs/assets/PROVENANCE.md) and [`docs/case-studies/pottery-posner/PROVENANCE.md`](docs/case-studies/pottery-posner/PROVENANCE.md). AI-generated images are additionally subject to the terms of the model or service that produced them. "Objectloom" and "The Field" are unregistered names; the Apache-2.0 license grants no trademark rights, and no trademark clearance is claimed.
 
 ## 4. Python packages installed by users (not redistributed)
 
