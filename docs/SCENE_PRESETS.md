@@ -37,7 +37,7 @@ directional lighting while reducing the visual prominence of the fabric.
 ### Creative / style-consistent prompt (exact)
 
 ```text
-Create an authentic product photograph of the referenced handmade object for a small independent studio. Place the object on a continuous, gently curved, warm ivory natural cotton canvas backdrop extending seamlessly from beneath the object into the background, with no visible horizon line, tabletop edge or wall junction. The background should remain understated and visually calm.
+Create an authentic product photograph of the referenced handmade object for a small independent studio. Place the object on a continuous, gently curved, warm ivory natural cotton canvas backdrop extending seamlessly from beneath the object into the background, with no visible horizon line, tabletop edge or wall junction. The canvas should be smoothly stretched, with a fine, subtle woven texture and gentle organic tonal variations. Avoid prominent wrinkles, creases, coarse fabric texture or visible folds. The background should remain understated and visually calm.
 
 Illuminate the scene with warm, directional natural sunlight from the upper left, creating a distinct, realistically defined cast shadow extending towards the lower right, natural contact shadows and gentle highlights on the glazed surfaces. Use moderately pronounced contrast while preserving detail in both highlights and shadows; avoid harsh artificial lighting effects.
 
