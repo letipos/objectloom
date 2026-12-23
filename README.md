@@ -7,111 +7,75 @@
 </p>
 <p align="center"><strong>Same object. Infinite contexts.</strong></p>
 <p align="center">An evidence-driven visual AI engine for controllable product photography.</p>
-<p align="center"><code>Developer preview · version 0.2.0a1 · Release candidate</code></p>
+<p align="center"><code>Developer preview · version 0.2.0a1</code></p>
 <p align="center">
-  <a href="#product-photography-with-control">Product</a> ·
+  <a href="#quiet-craft--signature-collection">Signature Collection</a> ·
+  <a href="#studio-next">Studio</a> ·
   <a href="#workflow">Workflow</a> ·
-  <a href="#studio">Studio</a> ·
   <a href="#three-approaches">Approaches</a> ·
   <a href="#real-world-case-study">Case study</a> ·
   <a href="#quickstart">Quickstart</a>
 </p>
 
-## Product photography, with control
+## Quiet Craft — Signature Collection
 
-**Objectloom** is a local-first visual AI engine and Studio for controllable product photography. It combines local and cloud visual foundation models, versioned photography scenes, deterministic image processing, inspectable evidence and human-controlled output in one workflow.
+| Lidded Vessel | Cup | Teapot |
+| :---: | :---: | :---: |
+| <img src="assets/showcase/signature-collection/lidded-vessel.png" alt="Generated product-photography candidate: turquoise lidded ceramic vessel with pink knob, gold accents and painted leaf motifs on warm ivory canvas" width="260"> | <img src="assets/showcase/signature-collection/cup.png" alt="Generated product-photography candidate: hand-painted yellow ceramic cup with blue interior, red handle and ornamental heart border on warm ivory canvas" width="260"> | <img src="assets/showcase/signature-collection/teapot.png" alt="Generated product-photography candidate: multicolour glazed teapot with purple lid knob, spout, loop handle and warmer base on warm ivory canvas" width="260"> |
 
-**Reference → Scene → Generate → Compare → Evaluate → Approve → Export**
+**Quiet Craft — Natural Canvas V3.1.** Generated product-photography candidates made with **FLUX 3.1 Image Quality** Creative reference editing (768 × 1024 PNG) from owner references with one shared scene prompt. Generative candidates, **not ordinary studio photographs**; identity review is **not reviewed**. Shared direction does not mean identical background pixels. Original PNGs keep identical bytes and Content Credentials (`caBX`); structural presence is not cryptographic validation.
 
-Bring a real product reference, define a reusable photographic scene, choose local or cloud intelligence, generate candidates, compare them against the original, inspect the evidence that actually applies, record an explicit human decision and export only approved results.
+Objectloom is a local-first visual AI engine and Studio for controllable product photography: **Reference → Scene → Generate → Compare → Evaluate → Approve → Export**. Bring a real reference, choose a scene, select local or cloud intelligence, inspect applicable evidence, record a human decision and export only approved results.
 
-![Earlier approved Objectloom Studio pilot capture showing a real locally generated product photograph and its inference parameters](docs/assets/studio.png)
+## Studio Next
 
-*Earlier approved Studio pilot capture (M5.5 interface) of a single-product local inference run; no mock generation results. Current Studio Next workflow and screenshots are part of the pending portfolio review.*
+![Objectloom Studio Next Review workspace comparing the original Cup reference with its generated Creative candidate, showing Unreviewed status, human review controls and honest evidence applicability](assets/screenshots/studio-next/04-review-and-evidence.png)
+
+*Studio Next Review — original reference (left) and real FLUX 3.1 Creative candidate (right), **Unreviewed** with decision controls. Creative outputs are not shown as pixel-preserving; no aggregate score is invented. Original `Tasse.jpg` appears with owner authorization for this screenshot only.*
+
+Studio Next is a React/TypeScript workspace backed by FastAPI and the same Python engine as the CLI, with **Create**, **Collections**, **Review** and **Lab**. Presets are immutable and versioned: **Quiet Craft — Natural Canvas V3.1** is the default, historical V2 prompts/plans stay unchanged, and Creative/Hybrid scene-only prompts are independently editable with overrides recorded in plans and lineage.
 
 ## Workflow
 
-1. **Reference.** Upload a real product photograph by file picker or drag-and-drop. Original upload bytes are preserved; a bounded working copy is normalized safely (EXIF orientation, embedded ICC to sRGB, size and decoded-pixel limits).
-2. **Scene.** Choose a versioned photography preset — **Quiet Craft — Natural Canvas V3.1** is the default for new collections — or author a custom scene. Creative and independent Hybrid scene-only prompts are editable per collection; **Reset to preset** restores exact versioned text.
-3. **Generate.** Select capability-aware Creative or Hybrid methods across compact **Local / Cloud / Deterministic** rows, inspect an immutable hash-bound plan preview and run a sequential supervised collection job. Cloud is off by default and requires server opt-in, per-collection cost authorization and, for reference editing, product-reference transfer acknowledgment. No silent fallback or automatic paid retry.
-4. **Compare.** Comparison-first Review with synchronized zoom/pan, candidate filmstrip and keyboard navigation.
-5. **Evaluate.** Inspect exact preservation evidence only where it genuinely applies, alongside exploratory proxies with applicability and limitations. No calibrated aggregate identity score is computed.
-6. **Approve.** Record hash-bound, append-only human decisions with reviewer and optional reason, plus an optional qualitative checklist that is not a scientific score. Failed or corrupted outputs cannot be approved; regenerated candidates start Unreviewed.
-7. **Export.** Produce an approved-only ZIP with byte-identical approved PNGs, sanitized provenance/evidence, review decisions, manifest and `SHA256SUMS`. Export triggers no inference or provider calls and excludes source photographs, credentials, signed URLs and private operational state.
+1. **Reference:** picker or drag-and-drop upload; originals preserved, bounded working copy normalized (EXIF orientation, ICC to sRGB, size/pixel limits).
+2. **Scene:** versioned preset or Custom Scene; style-consistent prompts share direction but may vary geometry, scene-locked methods reuse an exact background and record fitting/cropping.
+3. **Generate:** select Creative/Hybrid methods, inspect an immutable hash-bound plan, run a supervised job. Cloud is off by default and needs opt-in, cost authorization and reference-transfer acknowledgment for editing; no silent fallback or automatic paid retry.
+4. **Compare:** synchronized zoom/pan, filmstrip and keyboard navigation.
+5. **Evaluate:** exact preservation evidence where applicable, plus exploratory proxies with provenance and limits.
+6. **Approve:** hash-bound append-only decisions with reviewer, reason and optional qualitative checklist (not a score); failed/corrupted outputs cannot be approved, regenerated candidates start Unreviewed.
+7. **Export:** approved-only ZIP with byte-identical PNGs, sanitized provenance/evidence, decisions and `SHA256SUMS`; no inference/provider calls, sources, credentials, signed URLs or private state.
 
-## Studio
-
-**Objectloom Studio** is a React/TypeScript workspace backed by FastAPI and the same Python engine as the CLI, with **Create**, **Collections**, **Review** and **Lab** navigation.
-
-- **Create:** photography-first collection builder, non-cropping reference preview, versioned photographic Scene Library, editable Creative and separate Hybrid scene-only prompts, Creative/Hybrid model-selection tabs, persistent cross-tab selection summary, authoritative runtime status and explicit cloud authorization.
-- **Collections:** persistent named collections, immutable plans, candidate lineage, retry/regeneration as new candidates, honest partial-failure handling and compact approved-only export panel.
-- **Review:** comparison workspace with scientific evidence separation, optional qualitative checklist, hash-bound append-only decisions and approved-only export.
-- **Local and cloud execution:** local MFLUX/FLUX 3 Image Klein Q8 on Apple Silicon; Black Forest Labs cloud Creative reference editing including native **FLUX 3.1 Image Quality**; deterministic Fidelity and Hybrid locked-background composition. Local workers never receive cloud credentials. Studio is loopback-only local software.
-- **Runtime integrity:** local preflight checks the actual worker interpreter for MFLUX tools, cached Q8 weights and vision dependencies/BiRefNet, reports missing components actionably before planning and rechecks before candidate execution.
-
-![Compare workspace showing the original ceramic reference next to a real local FLUX reference edit](docs/assets/compare.png)
-
-*Compare an original photograph with its generated result. A successful generation is not the same as a successful identity review.*
-
-## Three approaches, three guarantees
+## Three approaches
 
 | Approach | What it does | Guarantee | Limitation |
 | --- | --- | --- | --- |
-| **Creative** | Generative reference editing with local MFLUX/FLUX 3 Image Klein or Black Forest Labs cloud models, including FLUX 3.1 Image Quality. | Highest creative freedom; model, prompt, parameters and provider provenance recorded. | Product appearance may drift; no identity guarantee. Cloud Creative sends references only after explicit authorization. |
-| **Fidelity** | Deterministic BiRefNet segmentation, explicit alpha policy and exact opaque-pixel compositing onto a supplied or archived background. | Opaque (`alpha == 255`) source pixels are preserved exactly in the saved composite, verified after save. | Mask-relative only: a wrong mask preserves the wrong pixels perfectly. No relighting, viewpoint change or edge decontamination. |
-| **Hybrid** | Generate an empty scene or reuse a locked background, then deterministically composite the original foreground with a heuristic contact shadow. | Preserves opaque product pixels exactly while allowing scene variation; scene-only prompts receive no product reference. | Lighting, placement and perspective remain constrained; a generated “empty” scene can contain unwanted objects (FC-01). Prompts cannot guarantee emptiness. |
+| **Creative** | Local MFLUX/FLUX 3 Image Klein or BFL cloud editing, including FLUX 3.1 Image Quality. | Highest creative freedom; model, prompt, parameters and provenance recorded. | Appearance may drift; no identity guarantee. Cloud sends references only after authorization. |
+| **Fidelity** | BiRefNet segmentation, alpha policy and deterministic compositing onto a supplied/archived background. | Opaque (`alpha == 255`) pixels preserved exactly, verified after save. | Mask-relative: a wrong mask preserves wrong pixels perfectly. No relighting, viewpoint change or edge decontamination. |
+| **Hybrid** | Generate an empty scene or reuse a locked background, composite the original foreground with a heuristic shadow. | Preserves opaque product pixels exactly; scene-only prompts receive no reference images. | Lighting, placement and perspective stay constrained; generated “empty” scenes can contain unwanted objects (FC-01); prompts cannot guarantee emptiness. |
 
-Style-consistent generation shares prompt direction and may vary geometry; scene-locked execution reuses an exact background artifact, preserves its original scene version and prompt provenance and records any fitting/cropping. Scene presets are immutable and versioned; historical V2 plans and prompts remain unchanged. See [Scene presets](docs/SCENE_PRESETS.md).
+## Local and cloud orchestration
 
-## Evidence-driven evaluation and human review
+![Objectloom Studio Next Models and methods workspace showing Creative and Hybrid tabs, compact Local and Cloud rows, FLUX 3.1 Quality selection and explicit cloud authorization](assets/screenshots/studio-next/02-models-and-methods.png)
 
-![Evidence workspace showing reference and Hybrid output, verified opaque preservation and shared-mask controls](docs/assets/evidence.png)
+*Studio Next Models & methods — Creative/Hybrid tabs, compact Local/Cloud rows including FLUX 3.1 Quality, selection summary and explicit cloud authorization (no job submitted).*
 
-Objectloom separates three kinds of evidence:
+Local inference runs MFLUX/FLUX 3 Image Klein on Apple Silicon (Q8 validated default; BF16 unverified). Cloud integrates Black Forest Labs including native **FLUX 3.1 Image Quality** Creative editing (no seed, steps or guidance controls), uses conservative list-tier estimates and records provider cost separately. Studio derives runtime status from capabilities, checks the worker environment before planning/execution, keeps local workers credential-free and is loopback-only.
 
-| Evidence class | Interpretation |
-| --- | --- |
-| **Verified invariants** | Decode the saved PNG and compare RGB channels with the normalized reference wherever effective `alpha == 255`. Zero mismatches is a deterministic, mask-relative check. |
-| **Exploratory proxies** | Silhouette IoU/aspect ratio, material-region CIEDE2000 and texture-gradient descriptors, with applicability, provenance and limitations retained. Shared-mask IoU is a consistency control, not an independent shape measurement. |
-| **Human review** | Explicit ratings and decisions, hash-bound to reference and candidate artifacts. No automatic positive ratings and no combined identity score. |
+## Evidence-driven evaluation
 
-Exact opaque-pixel preservation is **not** proof of segmentation correctness, complete semantic product identity or absence of additional objects outside the protected region. Documented failure classes remain: segmentation contamination, outside-mask duplication and empty-scene contamination (FC-01). Content Credentials reporting is structural PNG chunk presence only (`caBX`), not cryptographic C2PA validation. Provider exactly-once execution is not claimed. See [M6 final workflow](docs/M6_FINAL_WORKFLOW.md) and [retained failure cases](docs/M6_FAILURE_CASES.md).
+Objectloom separates **verified invariants** (compare RGB with the normalized reference where effective `alpha == 255`), **exploratory proxies** (silhouette IoU/aspect ratio, material-region CIEDE2000, texture descriptors; shared-mask IoU is a consistency control, not independent shape measurement) and **human review** (hash-bound decisions). There is **no calibrated aggregate identity score** and **no automated semantic failure detection**. Exact preservation is mask-relative and does not prove segmentation correctness, complete identity or absence of objects outside the protected region; segmentation contamination, outside-mask duplication and empty-scene contamination (FC-01) remain documented failure classes.
+
+**Key results:** pilot composites preserved 461,525 / 461,525 opaque pixels with 0 mismatches; scene-locked Hybrid preserved 2,242,160 opaque pixels with 0 mismatches and max channel error 0 (3005 × 3992); local Q8 Creative took 239.06 s at 22.63 GB peak MLX; cloud FLUX 3.1 Quality took 8.71 s at USD 0.0225 measured spend with structural `caBX`. Historical observations, not benchmarks. The Signature Collection used 3 paid submissions (measured 6.75 credits / USD 0.0675) and remains unreviewed.
 
 ## Real-world case study
 
-> **Beyond Pixel Preservation — An Objectloom × Pottery Posner case study in controllable product photography.** A real-world exploratory study across five handmade ceramic products comparing local compositing and generation with a frontier-model research comparator: 86 product outputs, 36 exact protected-region checks and documented failure classes showing why pixel equality alone is insufficient for product identity. [Read the case study](docs/case-studies/pottery-posner/README.md).
+> **Beyond Pixel Preservation — An Objectloom × Pottery Posner case study in controllable product photography.** An exploratory study across five handmade ceramic products comparing local compositing and generation with a frontier-model research comparator: 86 outputs, 36 exact protected-region checks and documented failure classes showing why pixel equality alone is insufficient for product identity. [Read the case study](docs/case-studies/pottery-posner/README.md).
 
-The case study and its historical experiment results and media notices are preserved unchanged.
-
-## Engineering evidence
-
-### Historical real inference observations
-
-Owner-authorized acceptance runs on the development Apple Silicon machine; recorded observations, not new benchmark results and not re-executed by automated tests:
-
-| Real run | Recorded observation |
-| --- | --- |
-| Local Creative — FLUX 3 Image Klein Q8 | 768 × 1024 · seed 42 · 16 steps · 239.06 s recorded runtime · 22.63 GB recorded peak MLX allocation |
-| Cloud Creative — FLUX 3.1 Quality | 768 × 1024 · 8.71 s recorded runtime · USD 0.0225 measured provider spend · one paid submission · provider-original PNG preserved · structural `caBX` present (not cryptographic validation) |
-| Scene-locked Hybrid | 3005 × 3992 · existing background artifact reused · 11.01 s recorded runtime · 2,242,160 protected opaque pixels · zero RGB mismatches · maximum channel error zero |
-
-The complete Studio Next workflow is verified model-free with deterministic fixture workers and mocked provider/network tests: **354 Python tests passed** (1 optional private-data test skipped), **23 Playwright browser tests passed**, Ruff lint/format, lockfile check, frontend typecheck/lint/build, wheel/sdist inspection, isolated clean wheel install/startup and privacy scans passed. Automated tests make no paid calls, no model downloads and no real inference.
-
-### Single-product pilot engineering evidence
-
-| Observed pilot result | Measurement |
-| --- | ---: |
-| Exact opaque RGB preservation in tested composites | **461,525 / 461,525 pixels** |
-| Opaque RGB mismatches | **0** |
-| Opaque coverage of the nontransparent effective mask | **94.56%** |
-| Opaque coverage of the entire reference image | 20.19% |
-| Local Creative repeat with the same tested configuration | Byte-identical PNG (SHA-256 match) |
-
-These counts apply to a 1134 × 2016 normalized reference and its effective alpha mask. They do not establish segmentation correctness, preservation of partially transparent boundaries, or overall product identity.
+The case study's results are unchanged; the Signature Collection is a separate portfolio presentation, not an extension of that experiment.
 
 ## Quickstart
 
-**Prerequisites:** Python 3.13, [uv](https://docs.astral.sh/uv/), Node.js and npm (verified with Node.js 24; Node only needed for Studio). Local inference has been exercised only on macOS/Apple Silicon.
+**Prerequisites:** Python 3.13, [uv](https://docs.astral.sh/uv/), Node.js/npm (verified Node 24; Studio only). Local inference tested only on macOS/Apple Silicon.
 
 ```bash
 uv sync --locked --inexact --group studio --group dev
@@ -120,73 +84,23 @@ npm --prefix studio/web run build
 uv run --locked --no-sync uvicorn objectloom.studio.api:app --host 127.0.0.1 --port 8765
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). A fresh checkout contains no private run archive; bring your own reference images and models. Launch from the repository root so the built interface in `studio/web/dist` is found. See the [installation, troubleshooting and backend guide](docs/QUICKSTART.md) for model provisioning, existing-environment startup, CLI usage, cloud configuration and test commands.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Studio starts without weights or inference; bring your own references/models, launch from repo root so `studio/web/dist` is found, and see the [installation/backend guide](docs/QUICKSTART.md) for provisioning, existing-environment startup, CLI, cloud setup and tests.
 
-> **Local-first, not a hosted service.** Studio has no authentication and is for loopback use only. Never expose it publicly. Cloud is off by default; enabling it requires explicit server configuration and per-job estimated-cost authorization (not a provider-enforced spending cap). Cloud Creative sends references only after explicit authorization; cloud Hybrid sends only the scene prompt. No automatic paid retry or silent fallback.
+> **Local-first, not hosted.** Studio has no authentication and is loopback-only; never expose it publicly. Cloud is off by default, needs server opt-in and per-job estimated-cost authorization (not a provider cap), and never falls back silently or retries paid calls automatically.
 
-## Architecture and developer documentation
+## Architecture and documentation
 
-```mermaid
-flowchart TD
-    UI["Objectloom Studio · React / TypeScript"] --> API["Local FastAPI · typed API"]
-    API --> Jobs["Bounded queue · supervised worker"]
-    CLI["Python CLI"] --> Engine
-    Jobs --> Engine
-    subgraph Core["Objectloom Engine"]
-        Engine["Mode-specific requests"] --> F["Fidelity · segment + composite"]
-        Engine --> C["Creative · generation / editing"]
-        Engine --> H["Hybrid · empty scene + composite"]
-        F --> V["BiRefNet · alpha policy · NumPy / Pillow"]
-        H --> V
-        C --> G["Generative adapters"]
-        H --> G
-        G --> L["Local · MFLUX / MLX"]
-        G --> B["Cloud · BFL API · opt-in"]
-    end
-    F --> R["Run artifacts · PNG / JSON / SHA-256"]
-    C --> R
-    H --> R
-    R --> E["Evaluation · invariants / proxies / human review"]
-    E --> A["Append-only evaluation records"]
-    R --> API
-    A --> API
-```
+Python owns engine processing/verification; Studio owns UI, plans, review and the worker queue. **Stack:** Python 3.13 · NumPy · Pillow · BiRefNet · ONNX Runtime · FLUX 3 Image Klein · MFLUX · MLX · FastAPI · React · TypeScript · Vite · Tailwind · Playwright.
 
-**Stack:** Python 3.13 · NumPy · Pillow · BiRefNet · ONNX Runtime · FLUX 3 Image Klein · MFLUX · MLX · FastAPI · React · TypeScript · Vite · Tailwind · Playwright.
+Docs: [workflow/export/security](docs/M6_FINAL_WORKFLOW.md) · [failure cases](docs/M6_FAILURE_CASES.md) · [scene presets](docs/SCENE_PRESETS.md) · [asset inventory](docs/SCENE_ASSET_INVENTORY.md) · [Fidelity](docs/M1_FIDELITY.md)/[Creative](docs/M2_CREATIVE.md)/[Hybrid](docs/M3_HYBRID.md) · [evaluation](docs/M4_EVALUATION.md) · [Studio](docs/M5_STUDIO.md) · [roadmap](ROADMAP.md) · [changelog](CHANGELOG.md) · [provenance](docs/assets/PROVENANCE.md). Source `src/objectloom/`, `studio/web/`; tests `tests/`, `studio/tests/`. Model weights, private notebooks, references, runtime state and run archives are not distributed.
 
-| Area | Details |
-| --- | --- |
-| Scene presets and asset inventory | [Scene presets](docs/SCENE_PRESETS.md) · [Scene asset inventory](docs/SCENE_ASSET_INVENTORY.md) |
-| Studio Next workflow, review, export and security | [M6 final workflow](docs/M6_FINAL_WORKFLOW.md) · [Failure cases](docs/M6_FAILURE_CASES.md) |
-| Engine modes | [Fidelity](docs/M1_FIDELITY.md) · [Creative](docs/M2_CREATIVE.md) · [Hybrid](docs/M3_HYBRID.md) |
-| Evidence | [Evaluation](docs/M4_EVALUATION.md) · [Evaluation framework](docs/EVALUATION_FRAMEWORK.md) |
-| Studio and roadmap | [M5 Studio](docs/M5_STUDIO.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) |
-| Case study | [Beyond Pixel Preservation — Objectloom × Pottery Posner](docs/case-studies/pottery-posner/README.md) |
+## Limitations, security and licenses
 
-The source lives in `src/objectloom/`, the web client in `studio/web/`, engine tests in `tests/`, and Studio integration tests in `studio/tests/`. Model weights, private research notebooks, private references, runtime state and full run archives are not distributed.
-
-## Honest limitations and scientific integrity
-
-- **No calibrated aggregate identity score** and **no automated semantic failure detection** are implemented. Exact opaque-pixel preservation is a mask-relative invariant, not proof of segmentation correctness, complete semantic product identity or absence of additional objects outside the protected region.
-- **Prompts cannot guarantee an empty scene or exact product identity.** Scene-only contracts reduce contamination risk; FC-01 remains a documented failure case.
-- **Content Credentials** are reported as structural PNG chunk presence only; cryptographic signature/trust validation is not performed. Provider exactly-once execution is not claimed.
-- **Local inference** is validated only for Q8 on Apple Silicon; BF16 is unverified. Fidelity/Hybrid add no relighting, colour matching, matting or edge decontamination; contact shadows are heuristic.
-- **Exploratory evidence is uncalibrated** and the published pilot evidence covers a single product. Partially transparent pixels are blended, not preserved.
-- **Cloud and export:** cloud is off by default; per-job authorization is estimate-based, not a provider-enforced cap. FLUX 3.1 support is Creative reference editing only (no masked edit, bounding boxes or webhooks). Approved export is identity-review scoped and does not authorize commercial publication, trademark clearance or rights clearance.
-- **Deployment:** Studio is loopback-only local software, not a hosted multi-user service; general production readiness and external commercial adoption are not claimed.
-- **Future research (not shipped):** calibrated identity proxies, automated semantic failure detection, independent segmentation research, adaptive placement, masked edit and controlled relighting.
-
-## License, media rights and acknowledgments
-
-Objectloom's original source code and documentation are licensed under the [Apache License, Version 2.0](LICENSE) (Copyright 2026 Leonard Posner). The license does **not** cover:
-
-- **Brand assets** in `assets/brand/`, example media in `docs/assets/` and case-study media in `docs/case-studies/pottery-posner/assets/`. They are published to document the project; no license to reuse them elsewhere is granted beyond what the GitHub Terms of Service allow for viewing and forking. AI-generated images are also subject to the terms of the model or service that produced them; see the provenance notices in [Scene asset inventory](docs/SCENE_ASSET_INVENTORY.md) and the case-study provenance files.
-- **Model weights and provider services** (FLUX 3 Image Klein, FLUX 3.1 Image Quality, BiRefNet, Black Forest Labs API). None are distributed; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- **Third-party software** installed by your package manager, which keeps its own license.
-- **Names and logos.** “Objectloom” and “The Field” are unregistered names used by the author. Apache-2.0 grants no trademark rights; no trademark clearance is claimed.
-
-Objectloom integrates technologies from Black Forest Labs, the MFLUX community, Apple MLX, BiRefNet and rembg. Local FLUX 3 Image Klein weights are governed by the FLUX Kommunity License, not the Apache-2.0 license. No model weights or provider credentials are bundled.
-
-Objectloom is an independent personal engineering project by Leonard Posner. It is not affiliated with or endorsed by Black Forest Labs or any other vendor.
+- **Scientific limits:** no calibrated aggregate identity score, automated semantic failure detection or complete identity guarantee. Content Credentials reporting is structural `caBX` presence only, not cryptographic validation; provider exactly-once execution is not claimed.
+- **Engineering limits:** local inference validated for Q8 Apple Silicon; Fidelity/Hybrid add no relighting, colour matching, matting or edge decontamination; shadows are heuristic; metrics are uncalibrated and pilot evidence covers one product. FLUX 3.1 here is Creative reference editing only (no masked edit, bounding boxes or webhooks).
+- **Security/deployment:** loopback-only software with no authentication, not hosted multi-user or production-ready; cloud authorization is estimate-based, not a spending cap. Automated tests are model-free (354 Python passed, 1 optional skipped; 23 Playwright passed), no paid calls/downloads. External commercial adoption is not claimed.
+- **Future research (not shipped):** identity calibration, semantic failure detection, segmentation, adaptive placement, masked edit, relighting.
+- **Licenses/media:** original source/docs are [Apache-2.0](LICENSE). **Not covered:** `assets/brand/`, `docs/assets/`, `docs/case-studies/pottery-posner/assets/`, and Signature Collection candidates/screenshots in `assets/showcase/` and `assets/screenshots/`—documentation-only publication, no reuse license beyond GitHub viewing/forking; AI outputs remain subject to model/provider terms and Content Credentials must not be removed. See [asset inventory](docs/SCENE_ASSET_INVENTORY.md) and [notices](THIRD_PARTY_NOTICES.md). Model weights/services are not distributed.
+- **Names:** “Objectloom” and “The Field” are unregistered; no trademark clearance claimed. Independent project by Leonard Posner, not affiliated with Black Forest Labs or any vendor.
 
 <p align="center"><strong>Same object. Infinite contexts.</strong></p>
