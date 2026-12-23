@@ -9,7 +9,7 @@
 <p align="center">An evidence-driven visual AI engine for controllable product photography.</p>
 <p align="center"><code>Developer preview · version 0.2.0a1</code></p>
 <p align="center">
-  <a href="#quiet-craft--signature-collection">Signature Collection</a> ·
+  <a href="#one-object-three-contexts">Three contexts</a> ·
   <a href="#studio-next">Studio</a> ·
   <a href="#workflow">Workflow</a> ·
   <a href="#three-approaches">Approaches</a> ·
@@ -17,13 +17,13 @@
   <a href="#quickstart">Quickstart</a>
 </p>
 
-## Quiet Craft — Signature Collection
+## One object. Three contexts.
 
-| Lidded Vessel | Cup | Teapot |
+| Quiet Craft — Natural Canvas V3.1 | Quiet Gallery | Sculptural Editorial |
 | :---: | :---: | :---: |
-| <img src="assets/showcase/signature-collection/lidded-vessel.png" alt="Generated product-photography candidate: turquoise lidded ceramic vessel with pink knob, gold accents and painted leaf motifs on warm ivory canvas" width="260"> | <img src="assets/showcase/signature-collection/cup.png" alt="Generated product-photography candidate: hand-painted yellow ceramic cup with blue interior, red handle and ornamental heart border on warm ivory canvas" width="260"> | <img src="assets/showcase/signature-collection/teapot.png" alt="Generated product-photography candidate: multicolour glazed teapot with purple lid knob, spout, loop handle and warmer base on warm ivory canvas" width="260"> |
+| <img src="assets/showcase/signature-collection/cup.png" alt="Generated product-photography candidate: hand-painted yellow ceramic cup with blue interior, red handle and ornamental heart border on warm ivory canvas" width="260"> | <img src="assets/showcase/one-object-three-contexts/cup-quiet-gallery.png" alt="Generated product-photography candidate: the same hand-painted ceramic cup on a warm limestone surface in a quiet gallery setting with diffused daylight" width="260"> | <img src="assets/showcase/one-object-three-contexts/cup-sculptural-editorial.png" alt="Generated product-photography candidate: the same hand-painted ceramic cup on dark charcoal stone against a deep graphite background with sculptural light" width="260"> |
 
-**Quiet Craft — Natural Canvas V3.1.** Generated product-photography candidates made with **FLUX 3.1 Image Quality** Creative reference editing (768 × 1024 PNG) from owner references with one shared scene prompt. Generative candidates, **not ordinary studio photographs**; identity review is **not reviewed**. Shared direction does not mean identical background pixels. Original PNGs keep identical bytes and Content Credentials (`caBX`); structural presence is not cryptographic validation.
+**Same object. Infinite contexts.** One hand-painted ceramic cup from the same normalized reference, generated with **FLUX 3.1 Image Quality** Creative reference editing (768 × 1024 PNG) across three versioned scene directions: Quiet Craft — Natural Canvas V3.1, Quiet Gallery v1 and Sculptural Editorial v1. Generative candidates, **not ordinary studio photographs**; identity review is **not reviewed**. Style-consistent prompts change photographic context, not a guarantee of identity or identical pixels. Original PNGs keep identical bytes and Content Credentials (`caBX`); structural presence is not cryptographic validation.
 
 Objectloom is a local-first visual AI engine and Studio for controllable product photography: **Reference → Scene → Generate → Compare → Evaluate → Approve → Export**. Bring a real reference, choose a scene, select local or cloud intelligence, inspect applicable evidence, record a human decision and export only approved results.
 
@@ -52,6 +52,14 @@ Studio Next is a React/TypeScript workspace backed by FastAPI and the same Pytho
 | **Creative** | Local MFLUX/FLUX 3 Image Klein or BFL cloud editing, including FLUX 3.1 Image Quality. | Highest creative freedom; model, prompt, parameters and provenance recorded. | Appearance may drift; no identity guarantee. Cloud sends references only after authorization. |
 | **Fidelity** | BiRefNet segmentation, alpha policy and deterministic compositing onto a supplied/archived background. | Opaque (`alpha == 255`) pixels preserved exactly, verified after save. | Mask-relative: a wrong mask preserves wrong pixels perfectly. No relighting, viewpoint change or edge decontamination. |
 | **Hybrid** | Generate an empty scene or reuse a locked background, composite the original foreground with a heuristic shadow. | Preserves opaque product pixels exactly; scene-only prompts receive no reference images. | Lighting, placement and perspective stay constrained; generated “empty” scenes can contain unwanted objects (FC-01); prompts cannot guarantee emptiness. |
+
+## Multiple objects. One visual direction.
+
+| Lidded Vessel | Cup | Teapot |
+| :---: | :---: | :---: |
+| <img src="assets/showcase/signature-collection/lidded-vessel.png" alt="Generated product-photography candidate: turquoise lidded ceramic vessel with pink knob, gold accents and painted leaf motifs on warm ivory canvas" width="260"> | <img src="assets/showcase/signature-collection/cup.png" alt="Generated product-photography candidate: hand-painted yellow ceramic cup with blue interior, red handle and ornamental heart border on warm ivory canvas" width="260"> | <img src="assets/showcase/signature-collection/teapot.png" alt="Generated product-photography candidate: multicolour glazed teapot with purple lid knob, spout, loop handle and warmer base on warm ivory canvas" width="260"> |
+
+**Quiet Craft — Natural Canvas V3.1.** Generated product-photography candidates made with **FLUX 3.1 Image Quality** Creative reference editing (768 × 1024 PNG) from owner references with one shared scene prompt. Generative candidates, **not ordinary studio photographs**; identity review is **not reviewed**. Shared direction does not mean identical background pixels. Original PNGs keep identical bytes and Content Credentials (`caBX`); structural presence is not cryptographic validation.
 
 ## Local and cloud orchestration
 
