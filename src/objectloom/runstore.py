@@ -74,6 +74,17 @@ def save_png_exclusive(image: Image.Image, path: Path) -> None:
         raise RunStoreError("artifact cannot be written") from None
 
 
+def save_bytes_exclusive(data: bytes, path: Path) -> None:
+    """Write exact bytes without re-encoding; fails if ``path`` exists."""
+    try:
+        with Path(path).open("xb") as handle:
+            handle.write(data)
+    except FileExistsError:
+        raise RunStoreError("refusing to overwrite an existing artifact") from None
+    except OSError:
+        raise RunStoreError("artifact cannot be written") from None
+
+
 def write_json_atomic(path: Path, data: Any) -> None:
     """Serialise strictly (no NaN/Infinity), fsync a temp file in the target
     directory and ``os.replace`` it into place."""

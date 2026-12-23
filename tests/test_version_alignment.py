@@ -25,14 +25,14 @@ def python_version() -> str:
 
 
 def test_python_package_is_the_first_alpha():
-    assert python_version() == "0.1.0a1"
+    assert python_version() == "0.2.0a1"
 
 
 def test_web_package_matches_python_version():
     expected = pep440_to_semver(python_version())
     package = json.loads((ROOT / "studio/web/package.json").read_text("utf-8"))
     lock = json.loads((ROOT / "studio/web/package-lock.json").read_text("utf-8"))
-    assert package["version"] == expected == "0.1.0-alpha.1"
+    assert package["version"] == expected == "0.2.0-alpha.1"
     assert lock["version"] == expected
     assert lock["packages"][""]["version"] == expected
 

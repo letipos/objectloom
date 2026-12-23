@@ -34,6 +34,7 @@ from objectloom.contracts import (
     MissingDependencyError,
     ObjectloomError,
     RunFailedError,
+    SceneOnlyBrief,
     Segmenter,
     ShadowParameters,
     SupportAnchor,
@@ -571,31 +572,38 @@ def main(
                     estimated_automatically=False,
                 )
 
-            scene_brief = None
-            if any(
-                [
-                    args.scene,
-                    args.surface,
-                    args.lighting,
-                    args.composition,
-                    args.mood,
-                ]
-            ):
-                scene_brief = CreativeBrief(
+            structured_scene_fields = [
+                args.scene,
+                args.surface,
+                args.lighting,
+                args.composition,
+                args.mood,
+            ]
+            scene_only_brief = None
+            scene_prompt = args.scene_prompt
+            if any(structured_scene_fields):
+                if args.scene_prompt:
+                    raise InvalidInputError(
+                        "Specify either --scene-prompt or structured scene-only "
+                        "flags (--scene/--surface/--lighting/--composition/--mood), "
+                        "not both."
+                    )
+                scene_only_brief = SceneOnlyBrief(
                     scene=args.scene,
                     surface=args.surface,
                     lighting=args.lighting,
                     composition=args.composition,
                     mood=args.mood,
-                    raw_prompt=args.scene_prompt,
                 )
+            elif scene_prompt is not None:
+                scene_prompt = scene_prompt.strip() or None
 
             h_req = HybridRequest(
                 reference=args.reference,
                 output_dir=args.output_dir,
                 background=args.background,
-                scene_prompt=args.scene_prompt,
-                scene_brief=scene_brief,
+                scene_prompt=scene_prompt,
+                scene_only_brief=scene_only_brief,
                 backend=args.backend,
                 backend_model=args.model,
                 backend_quantization=args.quantization,

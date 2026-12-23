@@ -40,6 +40,7 @@ from objectloom.contracts import (
     InvalidInputError,
     ObjectloomError,
     RunFailedError,
+    SceneOnlyBrief,
     Segmenter,
     SupportAnchor,
 )
@@ -107,21 +108,39 @@ def _describe_input(path: Path, loaded: NormalizedImage) -> dict[str, Any]:
     }
 
 
+SCENE_ONLY_PROMPT_CONTRACT_VERSION = "m6.2.scene_only.v1"
+
+
 def compile_empty_scene_prompt(
-    brief_or_prompt: CreativeBrief | str,
+    brief_or_prompt: SceneOnlyBrief | str,
     anchor: SupportAnchor | None = None,
     canvas_size: tuple[int, int] | None = None,
 ) -> str:
-    """Compile structured brief or raw scene prompt into an anchor-aware empty studio scene prompt."""
+    """Compile an explicit scene-only brief into an anchor-aware empty-set prompt.
+
+    Legacy ``CreativeBrief`` inputs are rejected: creative briefs may contain
+    product descriptions, glaze details or product-preservation instructions
+    (FC-01). Callers must provide a :class:`SceneOnlyBrief` (preferred) or an
+    explicit raw scene-only string (legacy compatibility; Objectloom cannot
+    semantically verify arbitrary prose, so emptiness is not guaranteed).
+    """
     if isinstance(brief_or_prompt, str):
         base_prompt = brief_or_prompt.strip()
-    elif isinstance(brief_or_prompt, CreativeBrief):
+        if not base_prompt:
+            raise InvalidInputError("Scene prompt cannot be empty")
+    elif isinstance(brief_or_prompt, SceneOnlyBrief):
         base_prompt = brief_or_prompt.compile_prompt().strip()
+        if not base_prompt:
+            raise InvalidInputError("Scene prompt cannot be empty")
+    elif isinstance(brief_or_prompt, CreativeBrief):
+        raise InvalidInputError(
+            "Legacy CreativeBrief is not accepted for Hybrid empty-scene "
+            "generation because creative briefs may contain product "
+            "descriptions or product-preservation instructions (FC-01). "
+            "Provide an explicit SceneOnlyBrief instead."
+        )
     else:
-        raise InvalidInputError("Invalid scene brief or prompt specification")
-
-    if not base_prompt:
-        raise InvalidInputError("Scene prompt cannot be empty")
+        raise InvalidInputError("Invalid scene-only brief or prompt specification")
 
     placement_clause = ""
     if (
@@ -135,29 +154,30 @@ def compile_empty_scene_prompt(
         rel_x = anchor.x / canvas_w
 
         if rel_y > 0.65:
-            v_desc = "lower-third surface"
+            v_text = "in the lower third of the frame"
         elif rel_y < 0.45:
-            v_desc = "upper display pedestal"
+            v_text = "in the upper third of the frame"
         else:
-            v_desc = "eye-level tabletop"
+            v_text = "at mid-height in the frame"
 
         if rel_x < 0.4:
-            h_desc = "left-of-center"
+            h_desc = "left of centre"
         elif rel_x > 0.6:
-            h_desc = "right-of-center"
+            h_desc = "right of centre"
         else:
-            h_desc = "centered"
+            h_desc = "centred"
 
         placement_clause = (
-            f" The scene must provide a stable horizontal support surface in the {v_desc} with a "
-            f"generous, completely clear {h_desc} placement area ready for product placement."
+            f" The set must provide a stable bare horizontal support surface {v_text} "
+            f"with a generous, completely clear, unoccupied open area {h_desc} for "
+            "scene composition."
         )
 
     return (
-        f"Empty minimalist product photography environment. {base_prompt}{placement_clause} "
-        "Completely empty studio setting, clean support surface, unobstructed placement "
-        "area, no products, no bottles, no teapots, no cups, no vessels, "
-        "no props, no text, no typography."
+        f"Photorealistic empty photography studio set. {base_prompt}{placement_clause} "
+        "Completely vacant, unoccupied scene with a bare unobstructed surface and "
+        "nothing placed in the frame; clean empty studio environment, natural "
+        "photographic realism, no text or lettering."
     )
 
 
@@ -230,6 +250,9 @@ def run_hybrid(
         "cost": None,
         "timings_seconds": timings,
         "packages": _package_versions(),
+        "prompt_lineage": (
+            dict(request.prompt_lineage) if request.prompt_lineage is not None else None
+        ),
         "failure": None,
     }
     stage = "start"
@@ -345,12 +368,21 @@ def run_hybrid(
                 bg_arr = to_rgb_array(fitted_bg_img)
         else:
             with timed("generate_background"):
-                scene_source = (
-                    request.scene_brief
-                    if request.scene_brief is not None
-                    else request.scene_prompt
-                )
-                if scene_source is None:
+                if request.scene_only_brief is not None:
+                    scene_source: SceneOnlyBrief | str = request.scene_only_brief
+                    scene_prompt_contract = request.scene_only_brief.contract
+                    scene_only_source = "explicit_scene_only_brief"
+                elif request.scene_prompt is not None:
+                    scene_source = request.scene_prompt
+                    scene_prompt_contract = "legacy_explicit_raw_scene_prompt"
+                    scene_only_source = "explicit_raw_scene_prompt"
+                elif request.scene_brief is not None:
+                    # Deliberately rejected by compile_empty_scene_prompt with
+                    # an explicit compatibility error (FC-01).
+                    scene_source = request.scene_brief  # type: ignore[assignment]
+                    scene_prompt_contract = "rejected_legacy_creative_brief"
+                    scene_only_source = "rejected_legacy_creative_brief"
+                else:
                     raise InvalidInputError("No background or scene prompt specified")
                 compiled_scene_prompt = compile_empty_scene_prompt(
                     scene_source, anchor=anchor, canvas_size=(canvas_w, canvas_h)
@@ -368,6 +400,7 @@ def run_hybrid(
                     width=gen_w,
                     height=gen_h,
                     max_pixels=request.max_pixels,
+                    prompt_lineage=request.prompt_lineage,
                 )
                 try:
                     creative_result = run_creative(
@@ -407,6 +440,11 @@ def run_hybrid(
                     "kind": "generated",
                     "creative_run_id": creative_result.run_id,
                     "effective_prompt": compiled_scene_prompt,
+                    "prompt_contract": scene_prompt_contract,
+                    "prompt_contract_version": SCENE_ONLY_PROMPT_CONTRACT_VERSION,
+                    "scene_only_input_source": scene_only_source,
+                    "reference_images_passed_to_scene_generation": 0,
+                    "product_preservation_instructions_passed": False,
                     "backend": request.backend or "cloud",
                     "model": creative_result.model,
                     "seed": request.backend_seed,

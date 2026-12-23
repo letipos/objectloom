@@ -389,7 +389,7 @@ def test_cloud_hybrid_generated_scene_single_cost_and_child_provenance(
         {
             "mode": "hybrid",
             "reference_upload_ids": [ref["id"]],
-            "brief": {"scene": "Cloud empty studio scene"},
+            "scene_only_brief": {"scene": "Cloud empty studio scene"},
             "backend": "cloud",
             "seed": 11,
             "steps": 4,

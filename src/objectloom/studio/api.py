@@ -11,6 +11,7 @@ from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -27,6 +28,7 @@ from .catalog import (
     manifest,
     thumbnail,
 )
+from .collections import CollectionManager
 from .errors import StudioError
 from .evaluation import (
     AnnotationStore,
@@ -39,15 +41,25 @@ from .models import (
     AnnotationRecord,
     BackgroundOption,
     Capabilities,
+    Collection,
+    CollectionCreateRequest,
+    CollectionDecisionRequest,
+    CollectionExportPlan,
+    CollectionExportRequest,
+    CollectionPlan,
+    CollectionRegenerateRequest,
     EvaluationContext,
     EvaluationDetail,
     EvaluationJobRequest,
     Evidence,
     GenerationJob,
     GenerationRequest,
+    MethodOption,
     Run,
+    ScenePreset,
     UploadInfo,
 )
+from .scenes import available_methods, load_scene_library, scene_presets
 from .uploads import UploadStore
 
 
@@ -107,13 +119,28 @@ def create_app(
         timeout_seconds=job_timeout_seconds,
         max_queue=max_queue,
     )
+    scene_assets = load_scene_library(state_root, runs_root)
+    scene_labels: dict[tuple[str, str], str] = {}
+    for preset in scene_presets(scene_assets):
+        if preset.generated_scene is not None:
+            scene_labels[
+                (
+                    preset.generated_scene.run_id,
+                    preset.generated_scene.artifact_key,
+                )
+            ] = f"Scene library · {preset.name} (v{preset.version})"
+    collections = CollectionManager(
+        runs_root, state_root, supervisor, uploads, scene_labels=scene_labels
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         supervisor.ensure_started()
+        collections.ensure_started()
         try:
             yield
         finally:
+            collections.close()
             supervisor.close()
 
     app = FastAPI(
@@ -126,6 +153,7 @@ def create_app(
     app.state.supervisor = supervisor
     app.state.uploads = uploads
     app.state.annotations = annotations
+    app.state.collections = collections
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"]
     )
@@ -196,11 +224,112 @@ def create_app(
 
     @app.get("/api/v1/capabilities")
     def capabilities() -> Capabilities:
-        return studio_capabilities(supervisor.allow_cloud)
+        return studio_capabilities(
+            supervisor.allow_cloud,
+            fixture_mode=supervisor.worker_plugin is not None,
+        )
 
     @app.get("/api/v1/backgrounds")
     def backgrounds() -> list[BackgroundOption]:
-        return eligible_backgrounds(runs_root)
+        return eligible_backgrounds(runs_root, scene_labels)
+
+    @app.get("/api/v1/scenes", response_model=list[ScenePreset])
+    def scenes() -> list[ScenePreset]:
+        return scene_presets(scene_assets)
+
+    @app.get("/api/v1/methods", response_model=list[MethodOption])
+    def methods() -> list[MethodOption]:
+        return available_methods(
+            supervisor.allow_cloud,
+            fixture_mode=supervisor.worker_plugin is not None,
+        )
+
+    @app.post("/api/v1/collections/plan", response_model=CollectionPlan)
+    async def collection_plan(request: CollectionCreateRequest) -> CollectionPlan:
+        return await run_in_threadpool(collections.preview_plan, request)
+
+    @app.post("/api/v1/collections", response_model=Collection, status_code=201)
+    async def create_collection(
+        request: CollectionCreateRequest,
+        response: Response,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> Collection:
+        collection, created = await run_in_threadpool(
+            collections.create, request, idempotency_key
+        )
+        response.status_code = 201 if created else 200
+        return collection
+
+    @app.get("/api/v1/collections", response_model=list[Collection])
+    def list_collections() -> list[Collection]:
+        return collections.list_collections()
+
+    @app.get("/api/v1/collections/{collection_id}", response_model=Collection)
+    def get_collection(collection_id: str) -> Collection:
+        return collections.get(collection_id)
+
+    @app.post("/api/v1/collections/{collection_id}/cancel", response_model=Collection)
+    async def cancel_collection(collection_id: str) -> Collection:
+        return await run_in_threadpool(collections.cancel, collection_id)
+
+    @app.post(
+        "/api/v1/collections/{collection_id}/candidates/{candidate_id}/decision",
+        response_model=Collection,
+    )
+    async def collection_decision(
+        collection_id: str,
+        candidate_id: str,
+        request: CollectionDecisionRequest,
+    ) -> Collection:
+        return await run_in_threadpool(
+            collections.decision, collection_id, candidate_id, request
+        )
+
+    @app.post(
+        "/api/v1/collections/{collection_id}/candidates/{candidate_id}/regenerate",
+        response_model=Collection,
+    )
+    async def collection_regenerate(
+        collection_id: str,
+        candidate_id: str,
+        request: CollectionRegenerateRequest | None = None,
+    ) -> Collection:
+        return await run_in_threadpool(
+            collections.regenerate,
+            collection_id,
+            candidate_id,
+            request or CollectionRegenerateRequest(),
+        )
+
+    @app.get(
+        "/api/v1/collections/{collection_id}/export/plan",
+        response_model=CollectionExportPlan,
+    )
+    def collection_export_plan(collection_id: str) -> CollectionExportPlan:
+        return collections.export_plan(collection_id)
+
+    @app.post("/api/v1/collections/{collection_id}/export")
+    async def collection_export(
+        collection_id: str,
+        request: CollectionExportRequest | None = None,
+    ) -> FileResponse:
+        path, meta = await run_in_threadpool(
+            collections.export_package,
+            collection_id,
+            request or CollectionExportRequest(),
+        )
+        return FileResponse(
+            path,
+            media_type="application/zip",
+            filename=meta["filename"],
+            headers={
+                "Cache-Control": "no-store",
+                "X-Objectloom-Export-Schema": meta["schema_version"],
+                "X-Objectloom-Export-SHA256": meta["archive_sha256"],
+                "X-Objectloom-Export-Eligible": str(meta["eligible_count"]),
+            },
+            background=BackgroundTask(path.unlink, missing_ok=True),
+        )
 
     @app.post("/api/v1/uploads", response_model=UploadInfo, status_code=201)
     async def upload(

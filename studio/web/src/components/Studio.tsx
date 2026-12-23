@@ -227,6 +227,11 @@ export function Studio({ run, runs, go }: Props) {
           )}
           {run.steps != null && <Row label="Steps">{run.steps}</Row>}
           {run.seed != null && <Row label="Seed">{run.seed}</Row>}
+          {run.model === "flux-3.1-image" && (
+            <Row label="Controls">
+              None (no seed, steps or guidance sent)
+            </Row>
+          )}
           {run.background && (
             <Row label="Background">{pretty(run.background)}</Row>
           )}
@@ -274,8 +279,11 @@ export function Studio({ run, runs, go }: Props) {
           )}
           {run.provider_request_id && (
             <Row label="Provider request">
-              <code title={run.provider_request_id}>
-                {run.provider_request_id.slice(0, 18)}
+              <code
+                title={run.provider_request_id}
+                style={{ overflowWrap: "anywhere" }}
+              >
+                {run.provider_request_id}
               </code>
             </Row>
           )}

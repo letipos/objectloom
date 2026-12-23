@@ -12,12 +12,22 @@ const BACKGROUND_PNG = Buffer.from(
   "base64",
 );
 
-async function openNewGeneration(page: Page) {
-  await page.goto("/");
+
+async function openLabWorkspace(page: Page, name: string) {
   await page
     .locator(".appbar nav")
-    .getByRole("button", { name: "New Generation", exact: true })
+    .getByRole("button", { name: "Lab", exact: true })
     .click();
+  await expect(page.getByRole("heading", { name: "Lab", exact: true })).toBeVisible();
+  await page
+    .locator(".lab-grid")
+    .getByRole("button", { name, exact: true })
+    .click();
+}
+
+async function openNewGeneration(page: Page) {
+  await page.goto("/");
+  await openLabWorkspace(page, "New Generation");
   await expect(
     page.getByRole("heading", { name: "New Generation" }),
   ).toBeVisible();
@@ -55,10 +65,7 @@ async function generateCreativeCandidate(page: Page) {
 }
 
 async function openEvidence(page: Page) {
-  await page
-    .locator(".appbar nav")
-    .getByRole("button", { name: "Evidence", exact: true })
-    .click();
+  await openLabWorkspace(page, "Evidence");
   await expect(page.getByRole("heading", { name: "Evidence" })).toBeVisible();
   await expect(page.locator(".evaluation-workbench")).toBeVisible({
     timeout: 15000,

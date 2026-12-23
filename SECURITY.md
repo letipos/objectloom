@@ -1,6 +1,6 @@
 # Security policy
 
-Objectloom is a **developer preview** (`0.1.0-alpha.1`). Only the latest commit on `main` and the latest prerelease receive security fixes.
+Objectloom is a **developer preview** (`0.2.0-alpha.1`). Only the latest commit on `main` and the latest prerelease receive security fixes.
 
 ## Reporting a vulnerability
 

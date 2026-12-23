@@ -521,7 +521,10 @@ def test_hybrid_generated_scene_records_parent_and_child_provenance(app):
         {
             "mode": "hybrid",
             "reference_upload_ids": [ref["id"]],
-            "brief": {"scene": "Marble countertop", "lighting": "morning sun"},
+            "scene_only_brief": {
+                "scene": "Marble countertop",
+                "lighting": "morning sun",
+            },
             "backend": "local",
             "seed": 11,
             "steps": 4,
@@ -667,7 +670,7 @@ def test_invalid_parameters_are_rejected_cleanly(app):
             {
                 "mode": "hybrid",
                 "reference_upload_ids": [ref["id"]],
-                "brief": {"scene": "x"},
+                "scene_only_brief": {"scene": "x"},
                 "shadow": {"enabled": True, "opacity": 2.0},
             },
         ).status_code
@@ -856,7 +859,9 @@ def test_queued_job_resumes_after_process_restart(tmp_path):
     job_id = "b" * 32
     work_dir = state / "work" / job_id
     work_dir.mkdir(parents=True)
-    spec, summary = build_job_spec(request, store, runs.resolve(), work_dir, job_id)
+    spec, summary = build_job_spec(
+        request, store, runs.resolve(), work_dir, job_id, fixture_mode=True
+    )
     write_json_atomic(work_dir / "request.json", spec)
     jobs = state / "jobs"
     jobs.mkdir(parents=True, exist_ok=True)
@@ -994,6 +999,8 @@ def test_capability_limits_and_bf16_marked_unverified(app):
     caps = call(app, "GET", "/api/v1/capabilities").json()
     assert caps["max_upload_bytes"] == 25 * 1024 * 1024
     assert caps["max_image_pixels"] == 12_000_000
+    assert caps["max_source_image_pixels"] == 64_000_000
+    assert caps["fixture_mode"] is True
     assert caps["max_job_input_bytes"] == 100 * 1024 * 1024
     assert caps["max_job_input_pixels"] == 48_000_000
     local = next(b for b in caps["backends"] if b["id"] == "local")
@@ -1108,7 +1115,13 @@ def test_pixel_limit_and_webp_validation(tmp_path, monkeypatch):
         params={"kind": "reference", "filename": "big.png"},
         content=png_bytes(64, 64),
     )
-    assert over_pixels.status_code == 400
+    assert over_pixels.status_code == 201
+    normalized = over_pixels.json()
+    assert normalized["original_width"] == 64
+    assert normalized["original_height"] == 64
+    assert normalized["normalized_width"] * normalized["normalized_height"] <= 1000
+    assert normalized["normalization"]["resized"] is True
+    assert normalized["original_sha256"] != normalized["normalized_sha256"]
 
 
 def test_test_worker_plugin_requires_explicit_test_ack(monkeypatch, tmp_path):
