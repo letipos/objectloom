@@ -44,7 +44,7 @@ export default function App() {
   const [all, setAll] = useState<Run[]>([]),
     [loaded, setLoaded] = useState(false),
     [error, setError] = useState(false);
-  const [fixtureMode, setFixtureMode] = useState<boolean | null>(null);
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [loc, setLoc] = useState(locationState),
     [showRail, setRail] = useState(false);
   const reduce = useReducedMotion();
@@ -61,7 +61,7 @@ export default function App() {
     fetch("/api/v1/capabilities", { signal: c.signal })
       .then((response) => (response.ok ? response.json() : null))
       .then((caps: Capabilities | null) => {
-        if (caps) setFixtureMode(caps.fixture_mode === true);
+        if (caps) setCapabilities(caps);
       })
       .catch(() => undefined);
     const onHash = () => {
@@ -81,6 +81,47 @@ export default function App() {
       (r) => r.kind === "creative" && r.backend === "cloud" && r.reference_name,
     ) ??
     runs[0];
+  const fixtureMode = capabilities ? capabilities.fixture_mode === true : null;
+  const runtime = capabilities?.runtime_status ?? null;
+  const localBackend = capabilities?.backends.find((b) => b.id === "local");
+  const cloudBackend = capabilities?.backends.find((b) => b.id === "cloud");
+  const localAvailable =
+    runtime?.local_available ?? Boolean(localBackend?.enabled);
+  const cloudStatus = runtime?.cloud_status ??
+    (cloudBackend?.enabled ? "enabled" : "disabled_by_default");
+  const cloudLabel =
+    cloudStatus === "enabled"
+      ? runtime?.cloud_models_available === false
+        ? "cloud enabled · no compatible model"
+        : "cloud enabled"
+      : cloudStatus === "missing_credentials"
+        ? "cloud opt-in · credentials missing"
+        : cloudStatus === "no_models"
+          ? "cloud enabled · no compatible model"
+          : "cloud disabled";
+  const runtimeHeader =
+    fixtureMode === true
+      ? "Fixture mode"
+      : fixtureMode === false
+        ? localAvailable
+          ? "Real local inference"
+          : "Real runtime"
+        : "Local session";
+  const runtimeFooter =
+    fixtureMode === true
+      ? "Fixture mode · synthetic preview"
+      : fixtureMode === false
+        ? `${localAvailable ? "Real local inference" : "Local backend unavailable"} · ${cloudLabel}`
+        : "Local workspace";
+  const runtimeTitle = [
+    runtime?.local_reason,
+    runtime?.cloud_reason,
+    fixtureMode === false
+      ? "Cloud availability does not authorize any reference transfer or paid operation."
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
   function go(view: Workspace, id = run?.id, collectionId?: string) {
     const params = new URLSearchParams({ view });
     if (view === "Review" || view === "Collections") {
@@ -156,13 +197,9 @@ export default function App() {
               );
             })}
           </nav>
-          <span className="local-tag">
+          <span className="local-tag" title={runtimeTitle || undefined}>
             <span className="sage-dot" />
-            {fixtureMode === true
-              ? "Fixture mode"
-              : fixtureMode === false
-                ? "Real local inference"
-                : "Local session"}
+            {runtimeHeader}
           </span>
         </header>
         {fixtureMode === true && (
@@ -315,13 +352,8 @@ export default function App() {
           </motion.div>
         )}
         <footer className="statusbar">
-          <span>
-            <span className="sage-dot" />{" "}
-            {fixtureMode === true
-              ? "Fixture mode · synthetic preview"
-              : fixtureMode === false
-                ? "Real local inference · cloud disabled"
-                : "Local workspace"}
+          <span title={runtimeTitle || undefined} data-testid="runtime-status">
+            <span className="sage-dot" /> {runtimeFooter}
           </span>
           <span>Same object. Infinite contexts.</span>
         </footer>

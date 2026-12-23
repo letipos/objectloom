@@ -358,6 +358,7 @@ class CreativeRequest:
     width: int = 1024
     height: int = 1024
     max_pixels: int = DEFAULT_MAX_PIXELS
+    prompt_lineage: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.reference is not None and not self.references:
@@ -521,6 +522,7 @@ class HybridRequest:
     shadow: ShadowParameters = field(default_factory=ShadowParameters)
     support_anchor: SupportAnchor | None = None
     max_pixels: int = DEFAULT_MAX_PIXELS
+    prompt_lineage: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         has_supplied_bg = self.background is not None

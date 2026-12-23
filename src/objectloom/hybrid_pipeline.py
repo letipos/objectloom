@@ -250,6 +250,9 @@ def run_hybrid(
         "cost": None,
         "timings_seconds": timings,
         "packages": _package_versions(),
+        "prompt_lineage": (
+            dict(request.prompt_lineage) if request.prompt_lineage is not None else None
+        ),
         "failure": None,
     }
     stage = "start"
@@ -397,6 +400,7 @@ def run_hybrid(
                     width=gen_w,
                     height=gen_h,
                     max_pixels=request.max_pixels,
+                    prompt_lineage=request.prompt_lineage,
                 )
                 try:
                     creative_result = run_creative(

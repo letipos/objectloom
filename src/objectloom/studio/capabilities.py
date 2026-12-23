@@ -8,7 +8,12 @@ provider clients.
 
 from __future__ import annotations
 
+import importlib.util
 import os
+import platform
+import sys
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from objectloom.backends.bfl_flux31 import (
@@ -21,7 +26,12 @@ from objectloom.backends.bfl_flux31 import (
     FLUX31_QUALITY_TIERS,
     flux31_quality_pricing,
 )
-from objectloom.backends.mflux import MFLUXLocalBackend
+from objectloom.backends.mflux import (
+    MFLUX_MODEL_Q8,
+    MFLUXLocalBackend,
+    _find_mflux_cli,
+    _is_hf_model_cached,
+)
 from objectloom.contracts import (
     DEFAULT_CREATIVE_MODEL_CLOUD,
     FLUX31_QUALITY_MODEL_CLOUD,
@@ -35,6 +45,7 @@ from .models import (
     CloudModelCapability,
     CloudPricing,
     PricingTier,
+    RuntimeStatus,
 )
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -80,6 +91,162 @@ def cloud_opt_in_enabled() -> bool:
 
 def cloud_credential_available() -> bool:
     return bool(os.environ.get(CLOUD_CREDENTIAL_ENV, "").strip())
+
+
+LOCAL_ENV_GUIDANCE = (
+    "Start Studio with the existing Python environment that has the local/vision "
+    "dependency groups installed and the cached checkpoints, e.g. "
+    "$LOCAL_ENV/bin/python -m uvicorn objectloom.studio.api:app "
+    "with PYTHONPATH pointing at src; see docs/QUICKSTART.md section 2."
+)
+
+
+@dataclass(frozen=True)
+class LocalRuntimeStatus:
+    """Actual local dependency/checkpoint readiness for the Studio worker interpreter."""
+
+    fixture_mode: bool
+    environment: str
+    python_version: str
+    mflux_edit_cli: bool
+    mflux_scene_cli: bool
+    mflux_q8_cached: bool
+    vision_dependencies: bool
+    vision_model_cached: bool
+
+    @property
+    def creative_ready(self) -> bool:
+        return self.mflux_edit_cli and self.mflux_q8_cached
+
+    @property
+    def scene_ready(self) -> bool:
+        return self.mflux_scene_cli and self.mflux_q8_cached
+
+    @property
+    def vision_ready(self) -> bool:
+        return self.vision_dependencies and self.vision_model_cached
+
+    @property
+    def any_ready(self) -> bool:
+        return self.creative_ready or self.scene_ready or self.vision_ready
+
+    def components(self) -> dict[str, bool]:
+        return {
+            "mflux_edit_cli": self.mflux_edit_cli,
+            "mflux_scene_cli": self.mflux_scene_cli,
+            "mflux_q8_cached": self.mflux_q8_cached,
+            "vision_dependencies": self.vision_dependencies,
+            "vision_model_cached": self.vision_model_cached,
+        }
+
+    def mflux_reason(self, *, edit: bool) -> str | None:
+        missing: list[str] = []
+        if edit and not self.mflux_edit_cli:
+            missing.append(
+                "MFLUX reference-edit CLI (mflux-generate-flux3-edit) is not available "
+                "in the Studio Python environment"
+            )
+        if not edit and not self.mflux_scene_cli:
+            missing.append(
+                "MFLUX scene CLI (mflux-generate-flux3) is not available in the "
+                "Studio Python environment"
+            )
+        if not self.mflux_q8_cached:
+            missing.append(
+                "the cached Q8 FLUX 3 Image Klein model is not available in the "
+                "Studio worker environment (automatic downloads are disabled)"
+            )
+        if not missing:
+            return None
+        return ". ".join(missing) + ". " + LOCAL_ENV_GUIDANCE
+
+    def vision_reason(self) -> str | None:
+        missing: list[str] = []
+        if not self.vision_dependencies:
+            missing.append(
+                "segmentation dependencies (rembg, onnxruntime) are not available "
+                "in the Studio Python environment"
+            )
+        if not self.vision_model_cached:
+            missing.append(
+                "the cached BiRefNet segmentation model is not available in the "
+                "Studio worker environment (automatic downloads are disabled)"
+            )
+        if not missing:
+            return None
+        return ". ".join(missing) + ". " + LOCAL_ENV_GUIDANCE
+
+    def reason_for_method(self, method_id: str) -> str | None:
+        if self.fixture_mode:
+            return None
+        if method_id == "creative_local":
+            return self.mflux_reason(edit=True)
+        if method_id == "hybrid_local":
+            parts = [self.mflux_reason(edit=False), self.vision_reason()]
+        elif method_id in {"hybrid_locked", "fidelity_locked"}:
+            parts = [self.vision_reason()]
+        else:
+            return None
+        reasons = [part for part in parts if part]
+        return " ".join(reasons) if reasons else None
+
+    def reason(self) -> str | None:
+        if self.fixture_mode or self.any_ready:
+            return None
+        parts = [
+            self.mflux_reason(edit=True),
+            self.vision_reason(),
+        ]
+        uniq: list[str] = []
+        for part in parts:
+            if part and part not in uniq:
+                uniq.append(part)
+        return " ".join(uniq) or "Local inference runtime is unavailable."
+
+
+def local_runtime_status(*, fixture_mode: bool = False) -> LocalRuntimeStatus:
+    """Inspect the actual Studio/server interpreter used to spawn workers.
+
+    This is a filesystem/import-metadata preflight only: it never loads a model,
+    downloads weights or runs inference. Fixture workers bypass the real checks.
+    """
+    if fixture_mode:
+        return LocalRuntimeStatus(
+            fixture_mode=True,
+            environment="fixture",
+            python_version=platform.python_version(),
+            mflux_edit_cli=True,
+            mflux_scene_cli=True,
+            mflux_q8_cached=True,
+            vision_dependencies=True,
+            vision_model_cached=True,
+        )
+    edit_cli = _find_mflux_cli("mflux-generate-flux3-edit") is not None
+    scene_cli = _find_mflux_cli("mflux-generate-flux3") is not None
+    q8_cached = _is_hf_model_cached(MFLUX_MODEL_Q8)
+    vision_dependencies = (
+        importlib.util.find_spec("rembg") is not None
+        and importlib.util.find_spec("onnxruntime") is not None
+    )
+    vision_model = False
+    if vision_dependencies:
+        try:
+            from objectloom.segmentation import _rembg_cached_model
+
+            cached = _rembg_cached_model()
+            vision_model = bool(cached and Path(cached).is_file())
+        except Exception:  # noqa: BLE001 - missing/broken vision runtime is unavailable
+            vision_model = False
+    return LocalRuntimeStatus(
+        fixture_mode=False,
+        environment="virtualenv" if sys.prefix != sys.base_prefix else "system",
+        python_version=platform.python_version(),
+        mflux_edit_cli=edit_cli,
+        mflux_scene_cli=scene_cli,
+        mflux_q8_cached=q8_cached,
+        vision_dependencies=vision_dependencies,
+        vision_model_cached=vision_model,
+    )
 
 
 def pricing_tiers() -> list[PricingTier]:
@@ -225,10 +392,12 @@ def studio_capabilities(
     allow_cloud: bool | None = None, *, fixture_mode: bool = False
 ) -> Capabilities:
     local = MFLUXLocalBackend().get_capabilities()
+    local_status = local_runtime_status(fixture_mode=fixture_mode)
     local_info = BackendCapabilityInfo(
         id="local",
         label="MFLUX Local",
-        enabled=True,
+        enabled=local_status.any_ready,
+        reason=local_status.reason(),
         supported_models=list(local.supported_models),
         supports_text_to_image=local.supports_text_to_image,
         supports_reference_edit=local.supports_reference_edit,
@@ -244,18 +413,29 @@ def studio_capabilities(
     )
     opt_in = cloud_opt_in_enabled() if allow_cloud is None else allow_cloud
     credential_ready = cloud_credential_available()
-    cloud_enabled = bool(opt_in and credential_ready)
+    models = cloud_model_capabilities()
+    cloud_models_available = bool(models)
+    cloud_enabled = bool(opt_in and credential_ready and cloud_models_available)
     if not opt_in:
+        cloud_status = "disabled_by_default"
         cloud_reason: str | None = (
             "Cloud inference is disabled by default. Set "
             f"{CLOUD_OPT_IN_ENV}=1 on the local Studio server to opt in."
         )
     elif not credential_ready:
+        cloud_status = "missing_credentials"
         cloud_reason = (
-            "Cloud execution is enabled but BFL_API_KEY is not configured in "
-            "the Studio server environment."
+            "Cloud execution is enabled with server opt-in but BFL_API_KEY is "
+            "not configured in the Studio server environment."
+        )
+    elif not cloud_models_available:
+        cloud_status = "no_models"
+        cloud_reason = (
+            "Cloud execution is configured but no compatible cloud model "
+            "capability is available."
         )
     else:
+        cloud_status = "enabled"
         cloud_reason = None
     cloud_info = BackendCapabilityInfo(
         id="cloud",
@@ -276,10 +456,24 @@ def studio_capabilities(
         requires_dimensions_multiple_of=16,
         pricing=cloud_pricing(),
         disclosure=CLOUD_REFERENCE_DISCLOSURE,
-        model_capabilities=cloud_model_capabilities(),
+        model_capabilities=models,
     )
     shadow = ShadowParameters()
     alpha = AlphaPolicy()
+    runtime_status = RuntimeStatus(
+        fixture_mode=bool(fixture_mode),
+        environment=local_status.environment,
+        python_version=local_status.python_version,
+        local_available=local_status.any_ready,
+        local_reason=local_status.reason(),
+        local_components=local_status.components(),
+        cloud_opt_in=bool(opt_in),
+        cloud_credentials_available=bool(credential_ready),
+        cloud_enabled=cloud_enabled,
+        cloud_status=cloud_status,
+        cloud_reason=cloud_reason,
+        cloud_models_available=cloud_models_available,
+    )
     return Capabilities(
         modes=["fidelity", "creative", "hybrid"],
         backends=[local_info, cloud_info],
@@ -299,4 +493,5 @@ def studio_capabilities(
             "transparent_threshold": alpha.transparent_threshold,
         },
         fixture_mode=bool(fixture_mode),
+        runtime_status=runtime_status,
     )

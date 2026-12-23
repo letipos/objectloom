@@ -154,6 +154,30 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
     )
 
     plugin = _load_plugin()
+    preflight_error: str | None = None
+    if plugin is None and mode in {"fidelity", "creative", "hybrid"}:
+        from objectloom.studio.capabilities import local_runtime_status
+
+        status = local_runtime_status(fixture_mode=False)
+        required_method: str | None = None
+        if mode == "fidelity":
+            required_method = "fidelity_locked"
+        elif mode == "creative" and spec.get("backend") == "local":
+            required_method = "creative_local"
+        elif mode == "hybrid":
+            if spec.get("background"):
+                required_method = "hybrid_locked"
+            elif spec.get("backend") == "local":
+                required_method = "hybrid_local"
+            else:
+                required_method = "hybrid_locked"
+        if required_method is not None:
+            reason = status.reason_for_method(required_method)
+            if reason:
+                preflight_error = (
+                    "Local execution prerequisites are unavailable in the worker "
+                    f"environment: {reason}"
+                )
     segmenter = None
     backend = None
     if plugin is not None:
@@ -166,6 +190,10 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
             backend = plugin.create_backend()
 
     try:
+        if preflight_error is not None:
+            from objectloom.contracts import MissingDependencyError
+
+            raise MissingDependencyError(preflight_error)
         if mode == "fidelity":
             alpha = AlphaPolicy(
                 opaque_threshold=spec["alpha_policy"]["opaque_threshold"],
@@ -216,6 +244,7 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
                 width=spec["width"],
                 height=spec["height"],
                 max_pixels=spec["max_pixels"],
+                prompt_lineage=spec.get("prompt_lineage"),
             )
             from objectloom.creative_pipeline import run_creative
 
@@ -367,6 +396,7 @@ def execute(job_id: str, state_root: Path) -> dict[str, Any]:
                 shadow=shadow,
                 support_anchor=anchor,
                 max_pixels=spec["max_pixels"],
+                prompt_lineage=spec.get("prompt_lineage"),
             )
             result = run_hybrid(
                 request,

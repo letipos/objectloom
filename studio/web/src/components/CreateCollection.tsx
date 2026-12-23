@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import {
   AlertTriangle,
@@ -6,11 +6,14 @@ import {
   ArrowRight,
   Check,
   Cloud,
+  Cpu,
   Image as ImageIcon,
   Layers,
   Lock,
   Minus,
+  Pencil,
   Plus,
+  RotateCcw,
   SlidersHorizontal,
   Upload,
   X,
@@ -19,12 +22,18 @@ import {
   errorMessage,
   uploadUrl,
   type BackgroundOption,
+  type Capabilities,
   type CollectionCreateRequest,
   type CollectionPlan,
   type MethodOption,
   type ScenePreset,
   type UploadInfo,
 } from "../data";
+import {
+  UPLOAD_ACCEPT,
+  isFileDrag,
+  uploadImageFile,
+} from "../upload";
 
 const STEPS = [
   { n: 1, label: "Reference" },
@@ -66,20 +75,58 @@ function methodCost(
   };
 }
 
-async function uploadFile(file: File, kind: "reference" | "background") {
-  const response = await fetch(
-    `/api/v1/uploads?kind=${kind}&filename=${encodeURIComponent(file.name)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/octet-stream" },
-      body: file,
-    },
+
+type PromptDraft = { creative: string; sceneOnly: string };
+
+const METHOD_PRESENTATION: Record<
+  string,
+  { name: string; kind: "local" | "cloud" | "deterministic"; detail: string }
+> = {
+  creative_local: {
+    name: "FLUX Klein — Local",
+    kind: "local",
+    detail: "Q8 · Apple Silicon",
+  },
+  creative_cloud: {
+    name: "FLUX Klein — Cloud",
+    kind: "cloud",
+    detail: "Black Forest Labs · reference editing",
+  },
+  creative_cloud_flux31: {
+    name: "FLUX 3.1 Quality — Cloud",
+    kind: "cloud",
+    detail: "Black Forest Labs · no seed/steps controls",
+  },
+  hybrid_local: {
+    name: "FLUX Klein — Local scene generation",
+    kind: "local",
+    detail: "Q8 · Apple Silicon",
+  },
+  hybrid_cloud: {
+    name: "FLUX Klein — Cloud scene generation",
+    kind: "cloud",
+    detail: "Black Forest Labs · scene prompt only",
+  },
+  hybrid_locked: {
+    name: "Hybrid — Locked background",
+    kind: "deterministic",
+    detail: "Deterministic local CPU · exact product pixels + shadow",
+  },
+  fidelity_locked: {
+    name: "Fidelity — Locked background",
+    kind: "deterministic",
+    detail: "Deterministic local CPU · exact opaque product pixels",
+  },
+};
+
+function methodPresentation(method: MethodOption) {
+  return (
+    METHOD_PRESENTATION[method.id] ?? {
+      name: method.label,
+      kind: method.backend === "cloud" ? "cloud" : "local",
+      detail: method.mode,
+    }
   );
-  const data: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(errorMessage(data, "The image could not be uploaded."));
-  }
-  return data as UploadInfo;
 }
 
 export function CreateCollection({ openCollection, onRunsChanged }: Props) {
@@ -89,17 +136,25 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
   const [scenes, setScenes] = useState<ScenePreset[]>([]);
   const [methods, setMethods] = useState<MethodOption[]>([]);
   const [backgrounds, setBackgrounds] = useState<BackgroundOption[]>([]);
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [uploading, setUploading] = useState<"reference" | "background" | null>(
     null,
   );
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [draggingReference, setDraggingReference] = useState(false);
   const [reference, setReference] = useState<UploadInfo | null>(null);
   const [collectionName, setCollectionName] = useState("");
   const [sceneId, setSceneId] = useState("");
   const [sceneMode, setSceneMode] = useState("style_consistent");
   const [customPrompt, setCustomPrompt] = useState("");
   const [customSceneOnlyPrompt, setCustomSceneOnlyPrompt] = useState("");
+  const [promptDrafts, setPromptDrafts] = useState<Record<string, PromptDraft>>(
+    {},
+  );
+  const [promptEditorOpen, setPromptEditorOpen] = useState(false);
+  const [methodTab, setMethodTab] = useState<"creative" | "hybrid">("creative");
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [backgroundUpload, setBackgroundUpload] = useState<UploadInfo | null>(
     null,
@@ -127,12 +182,16 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
       fetch("/api/v1/backgrounds", { signal: controller.signal }).then((r) =>
         r.ok ? r.json() : [],
       ),
+      fetch("/api/v1/capabilities", { signal: controller.signal }).then((r) =>
+        r.ok ? r.json() : null,
+      ),
     ])
-      .then(([sceneData, methodData, backgroundData]) => {
+      .then(([sceneData, methodData, backgroundData, capabilityData]) => {
         const loadedScenes = sceneData as ScenePreset[];
         setScenes(loadedScenes);
         setMethods(methodData as MethodOption[]);
         setBackgrounds(backgroundData as BackgroundOption[]);
+        setCapabilities(capabilityData as Capabilities | null);
         setSceneId((current) => current || loadedScenes[0]?.id || "");
       })
       .catch(() => {
@@ -147,9 +206,53 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
     setPlan(null);
     setActionError(null);
     setMaxVisited((current) => (current === 4 ? 3 : current));
-  }, [collectionName, reference, sceneId, sceneMode, customPrompt, customSceneOnlyPrompt, counts, seed, steps, width, height, quantization, backgroundUpload, archiveKey]);
+  }, [collectionName, reference, sceneId, sceneMode, customPrompt, customSceneOnlyPrompt, promptDrafts, counts, seed, steps, width, height, quantization, backgroundUpload, archiveKey]);
+
+  useEffect(() => {
+    function preventFileNavigation(event: globalThis.DragEvent) {
+      if (event.dataTransfer && Array.from(event.dataTransfer.types ?? []).includes("Files")) {
+        event.preventDefault();
+      }
+    }
+    window.addEventListener("dragover", preventFileNavigation);
+    window.addEventListener("drop", preventFileNavigation);
+    return () => {
+      window.removeEventListener("dragover", preventFileNavigation);
+      window.removeEventListener("drop", preventFileNavigation);
+    };
+  }, []);
 
   const selectedScene = scenes.find((scene) => scene.id === sceneId) ?? null;
+  const selectedSceneDraft = selectedScene
+    ? promptDrafts[selectedScene.id]
+    : undefined;
+  const creativePromptValue = selectedScene?.custom
+    ? customPrompt
+    : (selectedSceneDraft?.creative ?? selectedScene?.compiled_prompt ?? "");
+  const sceneOnlyPromptValue = selectedScene?.custom
+    ? customSceneOnlyPrompt
+    : (selectedSceneDraft?.sceneOnly ??
+      selectedScene?.scene_only_compiled_prompt ??
+      "");
+  const presetCreativePrompt = selectedScene?.compiled_prompt ?? "";
+  const presetSceneOnlyPrompt =
+    selectedScene?.scene_only_compiled_prompt ?? "";
+  const creativePromptModified =
+    !!selectedScene &&
+    !selectedScene.custom &&
+    creativePromptValue !== presetCreativePrompt;
+  const sceneOnlyPromptModified =
+    !!selectedScene &&
+    !selectedScene.custom &&
+    presetSceneOnlyPrompt !== "" &&
+    sceneOnlyPromptValue !== presetSceneOnlyPrompt;
+  const anyPromptModified =
+    creativePromptModified || sceneOnlyPromptModified;
+  const builtinPromptInvalid =
+    !!selectedScene &&
+    !selectedScene.custom &&
+    ((creativePromptModified && !creativePromptValue.trim()) ||
+      (sceneOnlyPromptModified && !sceneOnlyPromptValue.trim()));
   const builtinScenes = useMemo(
     () => scenes.filter((scene) => !scene.custom),
     [scenes],
@@ -163,9 +266,51 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
       methods.filter((method) => method.scene_modes.includes(sceneMode as never)),
     [methods, sceneMode],
   );
+  const creativeTabMethods = useMemo(
+    () => compatibleMethods.filter((method) => method.mode === "creative"),
+    [compatibleMethods],
+  );
+  const hybridTabMethods = useMemo(
+    () => compatibleMethods.filter((method) => method.mode !== "creative"),
+    [compatibleMethods],
+  );
+  const visibleMethods =
+    methodTab === "creative" ? creativeTabMethods : hybridTabMethods;
+  useEffect(() => {
+    if (
+      methodTab === "creative" &&
+      compatibleMethods.length > 0 &&
+      creativeTabMethods.length === 0
+    ) {
+      setMethodTab("hybrid");
+    } else if (
+      methodTab === "hybrid" &&
+      compatibleMethods.length > 0 &&
+      hybridTabMethods.length === 0
+    ) {
+      setMethodTab("creative");
+    }
+  }, [methodTab, sceneMode, methods, compatibleMethods, creativeTabMethods, hybridTabMethods]);
   const selectedMethods = compatibleMethods.filter(
     (method) => (counts[method.id] ?? 0) > 0,
   );
+  const selectedCountFor = (list: MethodOption[]) =>
+    list.filter((method) => (counts[method.id] ?? 0) > 0).length;
+  const runtimeStatus = capabilities?.runtime_status;
+  const cloudRuntimeNotice =
+    runtimeStatus?.cloud_status === "disabled_by_default"
+      ? "Cloud inference is disabled by default on this server. Set OBJECTLOOM_STUDIO_ALLOW_CLOUD=1 on the server to enable BFL models; paid requests still require explicit cost and reference-transfer authorization."
+      : runtimeStatus?.cloud_status === "missing_credentials"
+        ? "Cloud opt-in is enabled, but the server credential is not configured; cloud models remain unavailable."
+        : runtimeStatus?.cloud_status === "no_models"
+          ? "Cloud capability is enabled, but no compatible cloud models are available on this server."
+          : null;
+  const localRuntimeNotice =
+    runtimeStatus &&
+    runtimeStatus.fixture_mode === false &&
+    runtimeStatus.local_available === false
+      ? "Local inference is unavailable in this server environment; see each model's availability explanation."
+      : null;
   const cloudMethods = selectedMethods.filter(
     (method) => method.requires_cost_authorization,
   );
@@ -215,6 +360,7 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
     !!selectedScene &&
     selectedMethods.length > 0 &&
     lockedReady &&
+    !builtinPromptInvalid &&
     (sceneMode !== "style_consistent" ||
       selectedScene.id !== "custom-scene" ||
       customPrompt.trim().length > 0);
@@ -252,7 +398,33 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
                   }
                 : {}),
             }
-          : {}),
+          : {
+              ...(creativePromptModified
+                ? {
+                    custom_prompt: {
+                      scene: "",
+                      surface: "",
+                      lighting: "",
+                      composition: "",
+                      mood: "",
+                      raw_prompt: creativePromptValue,
+                    },
+                  }
+                : {}),
+              ...(sceneOnlyPromptModified
+                ? {
+                    scene_only_prompt: {
+                      contract: "objectloom.scene_only_brief.v1" as const,
+                      scene: "",
+                      surface: "",
+                      lighting: "",
+                      composition: "",
+                      mood: "",
+                      raw_prompt: sceneOnlyPromptValue,
+                    },
+                  }
+                : {}),
+            }),
       },
       methods: selectedMethods.map((method) => ({
         method_id: method.id,
@@ -373,17 +545,103 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
     }
   }
 
-  async function handleReference(file: File | undefined) {
-    if (!file) return;
-    setUploading("reference");
+  const maxUploadBytes = capabilities?.max_upload_bytes ?? 25 * 1024 * 1024;
+
+  function updatePromptDraft(kind: "creative" | "sceneOnly", value: string) {
+    if (!selectedScene) return;
+    if (selectedScene.custom) {
+      if (kind === "creative") setCustomPrompt(value);
+      else setCustomSceneOnlyPrompt(value);
+      return;
+    }
+    setPromptDrafts((current) => ({
+      ...current,
+      [selectedScene.id]: {
+        creative:
+          current[selectedScene.id]?.creative ?? presetCreativePrompt,
+        sceneOnly:
+          current[selectedScene.id]?.sceneOnly ?? presetSceneOnlyPrompt,
+        [kind]: value,
+      },
+    }));
+  }
+
+  function resetPromptsToPreset() {
+    if (!selectedScene) return;
+    if (selectedScene.custom) {
+      setCustomPrompt("");
+      setCustomSceneOnlyPrompt("");
+      return;
+    }
+    setPromptDrafts((current) => ({
+      ...current,
+      [selectedScene.id]: {
+        creative: presetCreativePrompt,
+        sceneOnly: presetSceneOnlyPrompt,
+      },
+    }));
+  }
+
+  async function handleReferenceFiles(files: File[]) {
+    if (!files.length || uploading === "reference") return;
     setActionError(null);
+    if (files.length > 1) {
+      setActionError(
+        "This collection workflow accepts one product reference. Drop a single PNG, JPEG or WebP image; use New Generation for multiple references.",
+      );
+      return;
+    }
+    const file = files[0];
+    if (file.size > maxUploadBytes) {
+      setActionError(
+        `"${file.name}" exceeds the ${Math.round(maxUploadBytes / (1024 * 1024))} MiB upload limit.`,
+      );
+      return;
+    }
+    setUploading("reference");
+    setUploadStatus(`Uploading ${file.name}…`);
     try {
-      setReference(await uploadFile(file, "reference"));
+      const info = await uploadImageFile(file, "reference");
+      setReference(info);
+      setUploadStatus(
+        info.normalization?.applied
+          ? `Uploaded ${info.display_name} · original preserved · working copy ${info.normalized_width ?? info.width} × ${info.normalized_height ?? info.height} normalized`
+          : `Uploaded ${info.display_name} · original preserved · already within working limits`,
+      );
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Upload failed.");
+      // Keep any existing reference intact when a replacement fails validation.
+      setUploadStatus(null);
+      setActionError(
+        error instanceof Error ? error.message : "The image could not be uploaded.",
+      );
     } finally {
       setUploading(null);
     }
+  }
+
+  function onReferenceDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDraggingReference(true);
+  }
+
+  function onReferenceDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (
+      event.relatedTarget &&
+      event.currentTarget.contains(event.relatedTarget as Node)
+    ) {
+      return;
+    }
+    setDraggingReference(false);
+  }
+
+  function onReferenceDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    setDraggingReference(false);
+    const files = Array.from(event.dataTransfer.files ?? []);
+    if (files.length) void handleReferenceFiles(files);
   }
 
   async function handleBackground(file: File | undefined) {
@@ -391,7 +649,7 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
     setUploading("background");
     setActionError(null);
     try {
-      setBackgroundUpload(await uploadFile(file, "background"));
+      setBackgroundUpload(await uploadImageFile(file, "background"));
       setArchiveKey("");
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Upload failed.");
@@ -420,6 +678,7 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
     } else if (step === 2) {
       const sceneValid =
         !!selectedScene &&
+        !builtinPromptInvalid &&
         (sceneMode !== "style_consistent" ||
           !selectedScene.custom ||
           customPrompt.trim().length > 0) &&
@@ -441,6 +700,7 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
       ? !reference
       : step === 2
         ? !selectedScene ||
+          builtinPromptInvalid ||
           (sceneMode === "style_consistent" &&
             selectedScene.custom &&
             !customPrompt.trim()) ||
@@ -535,6 +795,15 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
                 <h2>Reference</h2>
                 <p>One product photograph anchors every candidate.</p>
               </div>
+              <div
+                className={
+                  "reference-drop-area" +
+                  (draggingReference ? " drag-over" : "")
+                }
+                onDragOver={onReferenceDragOver}
+                onDragLeave={onReferenceDragLeave}
+                onDrop={onReferenceDrop}
+              >
               {reference ? (
                 <div className="reference-card">
                   <div className="reference-card-image">
@@ -681,17 +950,24 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
                       Replace image
                       <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp"
+                        accept={UPLOAD_ACCEPT}
                         aria-label="Upload product reference"
-                        onChange={(event) =>
-                          void handleReference(event.target.files?.[0])
-                        }
+                        onChange={(event) => {
+                          const files = Array.from(event.target.files ?? []);
+                          event.currentTarget.value = "";
+                          void handleReferenceFiles(files);
+                        }}
                       />
                     </label>
                   </div>
                 </div>
               ) : (
-                <label className="reference-dropzone">
+                <label
+                  className={
+                    "reference-dropzone" +
+                    (draggingReference ? " drag-over" : "")
+                  }
+                >
                   <span className="dropzone-icon">
                     {uploading === "reference" ? (
                       <Upload size={22} />
@@ -700,22 +976,34 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
                     )}
                   </span>
                   <strong>
-                    {uploading === "reference"
-                      ? "Preparing reference…"
-                      : "Drop a product image or choose a file"}
+                    {draggingReference
+                      ? "Drop image to upload reference"
+                      : uploading === "reference"
+                        ? "Preparing reference…"
+                        : "Drop a product image or choose a file"}
                   </strong>
                   <span>PNG, JPEG or WebP · one product · up to 25 MiB</span>
                   <input
                     type="file"
-                    accept="image/png,image/jpeg,image/webp"
+                    accept={UPLOAD_ACCEPT}
                     aria-label="Upload product reference"
                     disabled={uploading === "reference"}
-                    onChange={(event) =>
-                      void handleReference(event.target.files?.[0])
-                    }
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files ?? []);
+                      event.currentTarget.value = "";
+                      void handleReferenceFiles(files);
+                    }}
                   />
                 </label>
               )}
+              <p className="reference-upload-status" role="status">
+                {draggingReference
+                  ? reference
+                    ? "Drop to replace the current reference"
+                    : "Drop to upload the product reference"
+                  : uploadStatus ?? ""}
+              </p>
+              </div>
             </div>
           )}
 
@@ -804,6 +1092,18 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
                       Version {selectedScene.version}
                     </span>
                   </div>
+                  <p className="scene-preview-note">
+                    {selectedScene.description}
+                  </p>
+                  {selectedScene.shadow_direction && (
+                    <p className="scene-preview-note">
+                      <strong>Creative shadow direction:</strong>{" "}
+                      {selectedScene.shadow_direction}
+                    </p>
+                  )}
+                  <p className="scene-preview-note">
+                    {selectedScene.preview_note}
+                  </p>
                   <div className="scene-mode-grid">
                     {selectedScene.modes.map((mode) => (
                       <button
@@ -823,7 +1123,7 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
                             ? mode.mode === "style_consistent"
                               ? "Shared prompt; geometry may vary"
                               : "Exact background artifact reuse"
-                            : "Not available in M6.1"}
+                            : "Unavailable in this preview"}
                         </small>
                       </button>
                     ))}
@@ -867,8 +1167,134 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
                   )}
                   {!selectedScene.custom && (
                     <div className="scene-detail-meta">
+                      <div className="scene-prompt-controls">
+                        <div className="scene-prompt-status">
+                          <span
+                            className={
+                              "state" +
+                              (anyPromptModified ? " prompt-modified" : "")
+                            }
+                          >
+                            {anyPromptModified
+                              ? "Prompt edited for this collection"
+                              : "Using preset prompt"}
+                          </span>
+                          <button
+                            type="button"
+                            className="secondary-button scene-edit-prompt-toggle"
+                            aria-expanded={promptEditorOpen}
+                            aria-controls="scene-prompt-editor"
+                            onClick={() =>
+                              setPromptEditorOpen((current) => !current)
+                            }
+                          >
+                            <Pencil size={13} />{" "}
+                            {promptEditorOpen
+                              ? "Close prompt editor"
+                              : "Edit prompt"}
+                          </button>
+                        </div>
+                        {promptEditorOpen && (
+                          <div
+                            id="scene-prompt-editor"
+                            className="scene-prompt-editor"
+                          >
+                            {sceneMode === "scene_locked" && (
+                              <p className="scene-mode-note">
+                                <Lock size={12} /> Scene-locked methods reuse
+                                the existing locked background artifact
+                                exactly; editing these generative prompts does
+                                not modify or regenerate that background.
+                              </p>
+                            )}
+                            <label className="field collection-prompt-field">
+                              <span>
+                                Creative / style-consistent prompt{" "}
+                                {creativePromptModified && (
+                                  <em className="prompt-modified-tag">
+                                    Modified
+                                  </em>
+                                )}
+                              </span>
+                              <textarea
+                                aria-label="Creative / style-consistent prompt"
+                                rows={4}
+                                maxLength={6000}
+                                value={creativePromptValue}
+                                onChange={(event) =>
+                                  updatePromptDraft(
+                                    "creative",
+                                    event.target.value,
+                                  )
+                                }
+                              />
+                              <small>
+                                Initialized from preset v
+                                {selectedScene.version}. Editing applies only
+                                to this collection; the global preset and
+                                historical versions stay unchanged.
+                              </small>
+                            </label>
+                            {presetSceneOnlyPrompt && (
+                              <label className="field collection-prompt-field">
+                                <span>
+                                  Hybrid scene-only prompt{" "}
+                                  {sceneOnlyPromptModified && (
+                                    <em className="prompt-modified-tag">
+                                      Modified
+                                    </em>
+                                  )}
+                                </span>
+                                <textarea
+                                  aria-label="Hybrid scene-only prompt"
+                                  rows={4}
+                                  maxLength={6000}
+                                  value={sceneOnlyPromptValue}
+                                  onChange={(event) =>
+                                    updatePromptDraft(
+                                      "sceneOnly",
+                                      event.target.value,
+                                    )
+                                  }
+                                />
+                                <small>
+                                  Separate contract for generated Hybrid empty
+                                  scenes: describes only the empty set,
+                                  surface, light, composition and mood. It
+                                  never reuses the Creative prompt and the
+                                  scene child receives no product reference
+                                  images (FC-01).
+                                </small>
+                              </label>
+                            )}
+                            {builtinPromptInvalid && (
+                              <p className="form-error" role="alert">
+                                <AlertTriangle size={13} /> Prompts cannot be
+                                empty. Enter a prompt or reset to preset.
+                              </p>
+                            )}
+                            <div className="scene-prompt-actions">
+                              <button
+                                type="button"
+                                className="secondary-button"
+                                disabled={!anyPromptModified}
+                                onClick={resetPromptsToPreset}
+                              >
+                                <RotateCcw size={13} /> Reset to preset
+                              </button>
+                              <span className="section-help">
+                                {anyPromptModified
+                                  ? `Collection override active · preset ${selectedScene.id} v${selectedScene.version} preserved`
+                                  : `Preset ${selectedScene.id} v${selectedScene.version}`}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                       <details className="advanced collection-prompt-preview">
-                        <summary>Versioned scene prompts</summary>
+                        <summary>
+                          Original preset prompts (v{selectedScene.version})
+                        </summary>
                         <span className="context">
                           Creative / style-consistent prompt
                         </span>
@@ -893,7 +1319,8 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
                             <div>
                               <dt>Source</dt>
                               <dd>
-                                {selectedScene.generated_scene.model ?? "Local MFLUX"}
+                                {selectedScene.generated_scene.model ??
+                                  "Local MFLUX"}
                                 {" · "}
                                 {selectedScene.generated_scene.quantization?.toUpperCase() ??
                                   "Q8"}
@@ -923,9 +1350,9 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
                             </div>
                           </dl>
                           <p className="scene-provenance-note">
-                            Private review asset. Style-consistent generation does
-                            not reproduce this exact preview; choose Scene-locked
-                            to reuse the exact artifact.
+                            Private review asset. Style-consistent generation
+                            does not reproduce this exact preview; choose
+                            Scene-locked to reuse the exact artifact.
                           </p>
                         </details>
                       )}
@@ -1017,137 +1444,306 @@ export function CreateCollection({ openCollection, onRunsChanged }: Props) {
             <div className="collection-step">
               <div className="collection-step-heading compact">
                 <h2>Models &amp; methods</h2>
-                <p>Only live, compatible methods can be selected.</p>
+                <p>Choose compatible capabilities; selection is not production authorization.</p>
               </div>
-              <div className="method-list">
-                {compatibleMethods.map((method) => {
-                  const count = counts[method.id] ?? 0;
-                  const selected = count > 0;
-                  return (
-                    <div
-                      key={method.id}
-                      className={
-                        "method-card " +
-                        (selected ? "selected " : "") +
-                        (!method.enabled ? "unavailable" : "")
-                      }
-                    >
-                      <div className="method-card-main">
-                        <label className="method-check">
-                          <input
-                            type="checkbox"
-                            aria-label={method.label}
-                            checked={selected}
-                            disabled={!method.enabled}
-                            onChange={(event) =>
-                              setCandidateCount(
-                                method,
-                                event.target.checked ? 1 : 0,
-                              )
-                            }
-                          />
-                          <span className="check-box">
-                            {selected && <Check size={12} />}
-                          </span>
-                        </label>
-                        <div className="method-copy">
-                          <div className="method-title-row">
-                            <strong>{method.label}</strong>
-                            <span className="method-mode">
-                              {method.mode === "creative"
-                                ? "Creative · generative"
-                                : method.mode === "hybrid"
-                                  ? "Hybrid · composition"
-                                  : "Fidelity · exact pixels"}
-                            </span>
-                          </div>
-                          <p>{method.description}</p>
-                          <div className="method-meta">
-                            {method.model && (
-                              <code>{method.model.split("/").pop()}</code>
-                            )}
-                            {method.quantization && (
-                              <span>{method.quantization.toUpperCase()}</span>
-                            )}
-                            {method.requires_background && (
-                              <span>Needs locked background</span>
-                            )}
-                            {!method.supports_seed && (
-                              <span>No seed controls</span>
-                            )}
-                            {!method.supports_steps && (
-                              <span>No steps controls</span>
-                            )}
-                            {method.deterministic && (
-                              <span>Deterministic · max 1</span>
-                            )}
-                          </div>
-                          {!method.enabled && method.reason && (
-                            <p className="method-reason">
-                              <Lock size={12} /> {method.reason}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      {selected && method.enabled && (
-                        <div className="method-count">
-                          <span>Candidate count</span>
-                          <div className="stepper">
-                            <button
-                              type="button"
-                              aria-label={`Decrease candidates for ${method.label}`}
-                              disabled={count <= 1}
-                              onClick={() =>
-                                setCandidateCount(method, count - 1)
-                              }
-                            >
-                              <Minus size={13} />
-                            </button>
+              {cloudRuntimeNotice && (
+                <div className="method-runtime-notice" role="status">
+                  <Cloud size={14} />
+                  <span>{cloudRuntimeNotice}</span>
+                </div>
+              )}
+              {localRuntimeNotice && (
+                <div className="method-runtime-notice" role="status">
+                  <Cpu size={14} />
+                  <span>{localRuntimeNotice}</span>
+                </div>
+              )}
+              <div
+                className="method-tabs"
+                role="tablist"
+                aria-label="Method families"
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "ArrowLeft" &&
+                    event.key !== "ArrowRight" &&
+                    event.key !== "Home" &&
+                    event.key !== "End"
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  const next =
+                    event.key === "ArrowRight" || event.key === "End"
+                      ? "hybrid"
+                      : "creative";
+                  setMethodTab(next);
+                  window.requestAnimationFrame(() =>
+                    document.getElementById(`method-tab-${next}`)?.focus(),
+                  );
+                }}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  id="method-tab-creative"
+                  aria-selected={methodTab === "creative"}
+                  aria-controls="method-panel"
+                  tabIndex={methodTab === "creative" ? 0 : -1}
+                  className={
+                    "method-tab" + (methodTab === "creative" ? " active" : "")
+                  }
+                  onClick={() => setMethodTab("creative")}
+                >
+                  <span className="method-tab-copy">
+                    <strong>Creative</strong>
+                    <small>Generative reference editing</small>
+                  </span>
+                  <span className="method-tab-count">
+                    {selectedCountFor(creativeTabMethods)} selected
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="method-tab-hybrid"
+                  aria-selected={methodTab === "hybrid"}
+                  aria-controls="method-panel"
+                  tabIndex={methodTab === "hybrid" ? 0 : -1}
+                  className={
+                    "method-tab" + (methodTab === "hybrid" ? " active" : "")
+                  }
+                  onClick={() => setMethodTab("hybrid")}
+                >
+                  <span className="method-tab-copy">
+                    <strong>Hybrid</strong>
+                    <small>Pixel-preserving composition</small>
+                  </span>
+                  <span className="method-tab-count">
+                    {selectedCountFor(hybridTabMethods)} selected
+                  </span>
+                </button>
+              </div>
+              {selectedMethods.length > 0 && (
+                <div
+                  className="method-selection-summary"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <strong>
+                    {selectedMethods.length} method
+                    {selectedMethods.length === 1 ? "" : "s"} selected ·{" "}
+                    {totalCandidates} candidate
+                    {totalCandidates === 1 ? "" : "s"}
+                  </strong>
+                  <div className="method-selection-chips">
+                    {selectedMethods.map((method) => (
+                      <span key={method.id} className="method-selection-chip">
+                        {methodPresentation(method).name} ×{" "}
+                        {counts[method.id] ?? 0}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div
+                className="method-panel"
+                id="method-panel"
+                role="tabpanel"
+                aria-labelledby={`method-tab-${methodTab}`}
+              >
+                <p className="method-tab-explanation">
+                  {methodTab === "creative"
+                    ? "Creative — Generative reference editing. Product pixels may be reinterpreted; compare against the reference before approval."
+                    : "Hybrid — Pixel-preserving composition. Exact opaque product pixels are composed into a generated or locked scene; locked deterministic methods need no generative model."}
+                </p>
+                {sceneMode === "scene_locked" && methodTab === "hybrid" && (
+                  <p className="scene-mode-note">
+                    <Lock size={12} /> Scene-locked mode provides deterministic
+                    local CPU composition only; no generative model is required.
+                  </p>
+                )}
+                <div className="model-list">
+                  {visibleMethods.map((method) => {
+                    const count = counts[method.id] ?? 0;
+                    const selected = count > 0;
+                    const presentation = methodPresentation(method);
+                    const cost = methodCost(method, width, height);
+                    return (
+                      <div
+                        key={method.id}
+                        className={
+                          "method-card model-row " +
+                          (selected ? "selected " : "") +
+                          (!method.enabled ? "unavailable" : "")
+                        }
+                      >
+                        <div className="model-row-main">
+                          <label className="method-check">
                             <input
-                              type="number"
-                              min={1}
-                              max={method.max_candidates}
-                              aria-label={`Candidate count for ${method.label}`}
-                              value={count}
+                              type="checkbox"
+                              aria-label={method.label}
+                              checked={selected}
+                              disabled={!method.enabled}
                               onChange={(event) =>
                                 setCandidateCount(
                                   method,
-                                  Number(event.target.value),
+                                  event.target.checked ? 1 : 0,
                                 )
                               }
                             />
-                            <button
-                              type="button"
-                              aria-label={`Increase candidates for ${method.label}`}
-                              disabled={count >= method.max_candidates}
-                              onClick={() =>
-                                setCandidateCount(method, count + 1)
-                              }
-                            >
-                              <Plus size={13} />
-                            </button>
-                          </div>
-                          {method.pricing && (
-                            <small>
-                              {methodCost(method, width, height).credits} credits
-                              {" · "}USD{" "}
-                              {methodCost(method, width, height).usd.toFixed(4)}
-                              {" / candidate"}
-                              {methodCost(method, width, height).tier
-                                ? ` · ${methodCost(method, width, height).tier} output tier`
-                                : ""}
+                            <span className="check-box">
+                              {selected && <Check size={12} />}
+                            </span>
+                          </label>
+                          <div className="model-row-copy">
+                            <div className="model-row-title">
+                              <strong>{presentation.name}</strong>
+                              <span
+                                className={
+                                  "model-kind-badge " + presentation.kind
+                                }
+                              >
+                                {presentation.kind === "cloud" ? (
+                                  <Cloud size={11} />
+                                ) : presentation.kind === "local" ? (
+                                  <Cpu size={11} />
+                                ) : (
+                                  <Layers size={11} />
+                                )}
+                                {presentation.kind === "cloud"
+                                  ? "Cloud"
+                                  : presentation.kind === "local"
+                                    ? "Local"
+                                    : "Deterministic"}
+                              </span>
+                              <span
+                                className={
+                                  "state " + (method.enabled ? "good" : "")
+                                }
+                              >
+                                {method.enabled ? "Available" : "Unavailable"}
+                              </span>
+                            </div>
+                            <p className="model-row-detail">
+                              {presentation.detail}
+                            </p>
+                            <div className="model-row-tags">
+                              {method.quantization && (
+                                <span>{method.quantization.toUpperCase()}</span>
+                              )}
+                              {!method.supports_seed && (
+                                <span>No seed controls</span>
+                              )}
+                              {!method.supports_steps && (
+                                <span>No steps controls</span>
+                              )}
+                              {method.deterministic && (
+                                <span>Deterministic · max 1</span>
+                              )}
+                            </div>
+                            <small className="model-row-cost">
+                              {method.pricing
+                                ? `${cost.credits} BFL credits · USD ${cost.usd.toFixed(4)} / candidate${cost.tier ? ` · ${cost.tier} output tier` : ""}`
+                                : method.deterministic
+                                  ? "Deterministic local CPU · USD 0.00 direct"
+                                  : "Local inference · USD 0.00 direct"}
                             </small>
+                            {!method.enabled && method.reason && (
+                              <details className="method-availability-details">
+                                <summary>Why unavailable?</summary>
+                                <p>{method.reason}</p>
+                              </details>
+                            )}
+                          </div>
+                          {selected && method.enabled && (
+                            <div className="method-count model-row-count">
+                              <span>Candidate count</span>
+                              <div className="stepper">
+                                <button
+                                  type="button"
+                                  aria-label={`Decrease candidates for ${method.label}`}
+                                  disabled={count <= 1}
+                                  onClick={() =>
+                                    setCandidateCount(method, count - 1)
+                                  }
+                                >
+                                  <Minus size={13} />
+                                </button>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={method.max_candidates}
+                                  aria-label={`Candidate count for ${method.label}`}
+                                  value={count}
+                                  onChange={(event) =>
+                                    setCandidateCount(
+                                      method,
+                                      Number(event.target.value),
+                                    )
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={`Increase candidates for ${method.label}`}
+                                  disabled={count >= method.max_candidates}
+                                  onClick={() =>
+                                    setCandidateCount(method, count + 1)
+                                  }
+                                >
+                                  <Plus size={13} />
+                                </button>
+                              </div>
+                            </div>
                           )}
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {!compatibleMethods.length && (
-                  <p className="inset-note">
-                    No methods are compatible with this scene mode.
-                  </p>
-                )}
+                        <details className="method-technical-details">
+                          <summary>Technical details</summary>
+                          <dl>
+                            <div>
+                              <dt>Method identifier</dt>
+                              <dd>
+                                <code>{method.id}</code>
+                              </dd>
+                            </div>
+                            {method.model && (
+                              <div>
+                                <dt>Model identifier</dt>
+                                <dd>
+                                  <code>{method.model}</code>
+                                </dd>
+                              </div>
+                            )}
+                            <div>
+                              <dt>Backend / mode</dt>
+                              <dd>
+                                {method.backend} · {method.mode}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Controls</dt>
+                              <dd>
+                                {method.deterministic
+                                  ? "Deterministic composition; no generative model"
+                                  : `${method.supports_seed ? "Seed supported" : "No seed controls"} · ${method.supports_steps ? "Steps supported" : "No steps controls"} · ${method.supports_guidance ? "Guidance supported" : "No guidance controls"}`}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Description</dt>
+                              <dd>{method.description}</dd>
+                            </div>
+                          </dl>
+                        </details>
+                      </div>
+                    );
+                  })}
+                  {!visibleMethods.length && (
+                    <p className="inset-note">
+                      {methodTab === "creative"
+                        ? "No Creative methods are compatible with this scene mode. Switch to Hybrid for deterministic scene-locked composition."
+                        : "No compatible Hybrid methods for this scene mode."}
+                    </p>
+                  )}
+                </div>
               </div>
 
               {cloudMethods.length > 0 && (

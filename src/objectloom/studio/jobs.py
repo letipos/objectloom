@@ -61,6 +61,7 @@ from .capabilities import (
     cloud_model_supports_seed,
     cloud_model_supports_steps,
     cloud_opt_in_enabled,
+    local_runtime_status,
     studio_capabilities,
 )
 from .catalog import historical_background
@@ -486,6 +487,15 @@ def _check_aggregate_inputs(total_pixels: int, total_bytes: int) -> None:
         )
 
 
+def _require_local_method(method_id: str, fixture_mode: bool) -> None:
+    if fixture_mode:
+        return
+    status = local_runtime_status(fixture_mode=False)
+    reason = status.reason_for_method(method_id)
+    if reason:
+        raise StudioError("local_unavailable", reason, 503)
+
+
 def build_job_spec(
     request: GenerationRequest,
     upload_store: UploadStore,
@@ -493,10 +503,12 @@ def build_job_spec(
     work_dir: Path,
     job_id: str,
     allow_cloud: bool = False,
+    *,
+    fixture_mode: bool = False,
 ) -> tuple[dict[str, Any], JobSummary]:
     """Validate a browser request against engine contracts and stage inputs."""
     mode = request.mode
-    max_refs = studio_capabilities().max_reference_images
+    max_refs = studio_capabilities(fixture_mode=fixture_mode).max_reference_images
 
     reference_paths: list[dict[str, str]] = []
     total_pixels = 0
@@ -591,6 +603,7 @@ def build_job_spec(
                 400,
             )
         _check_aggregate_inputs(total_pixels, total_bytes)
+        _require_local_method("fidelity_locked", fixture_mode)
         alpha = _validate_alpha(request)
         spec = {
             "job_id": job_id,
@@ -639,6 +652,7 @@ def build_job_spec(
                 model=model,
             )
         else:
+            _require_local_method("creative_local", fixture_mode)
             _validate_dimensions(request)
             model, quantization = _resolve_local_model(request)
         spec = {
@@ -655,6 +669,11 @@ def build_job_spec(
             "width": request.width,
             "height": request.height,
             "max_pixels": MAX_IMAGE_PIXELS,
+            "prompt_lineage": (
+                request.prompt_lineage.model_dump(mode="json")
+                if request.prompt_lineage is not None
+                else None
+            ),
         }
         if cloud_auth is not None:
             spec["cloud_cost_authorization"] = _cloud_spec_authorization(cloud_auth)
@@ -695,6 +714,7 @@ def build_job_spec(
                 400,
             )
         _check_aggregate_inputs(total_pixels, total_bytes)
+        _require_local_method("hybrid_locked", fixture_mode)
         spec = {
             "job_id": job_id,
             "mode": "hybrid",
@@ -717,6 +737,11 @@ def build_job_spec(
             "shadow": shadow.as_dict(),
             "support_anchor": anchor.as_dict() if anchor else None,
             "max_pixels": MAX_IMAGE_PIXELS,
+            "prompt_lineage": (
+                request.prompt_lineage.model_dump(mode="json")
+                if request.prompt_lineage is not None
+                else None
+            ),
         }
         summary = JobSummary(
             mode="hybrid",
@@ -748,10 +773,12 @@ def build_job_spec(
     if backend == "cloud":
         model = _resolve_cloud_model(request)
         quantization = None
+        _require_local_method("hybrid_locked", fixture_mode)
         cloud_auth = _validate_cloud_authorization(
             request, require_reference_disclosure=False, model=model
         )
     else:
+        _require_local_method("hybrid_local", fixture_mode)
         model, quantization = _resolve_local_model(request)
     spec = {
         "job_id": job_id,
@@ -777,6 +804,11 @@ def build_job_spec(
         "shadow": shadow.as_dict(),
         "support_anchor": anchor.as_dict() if anchor else None,
         "max_pixels": MAX_IMAGE_PIXELS,
+        "prompt_lineage": (
+            request.prompt_lineage.model_dump(mode="json")
+            if request.prompt_lineage is not None
+            else None
+        ),
     }
     if cloud_auth is not None:
         spec["cloud_cost_authorization"] = _cloud_spec_authorization(cloud_auth)
@@ -1403,6 +1435,7 @@ class JobSupervisor:
                 work_dir,
                 job_id,
                 self.allow_cloud,
+                fixture_mode=self.worker_plugin is not None,
             ),
         )
 

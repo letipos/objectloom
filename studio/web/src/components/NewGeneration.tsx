@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -39,6 +39,7 @@ import {
   type Workspace,
 } from "../data";
 import { Empty, Row, Section } from "./Common";
+import { UPLOAD_ACCEPT, isFileDrag, uploadImageFile } from "../upload";
 
 type BriefMode = "structured" | "raw";
 type HybridSource = "generate" | "supply";
@@ -374,6 +375,8 @@ export function NewGeneration({ go, onGenerated }: Props) {
   const [uploading, setUploading] = useState<"reference" | "background" | null>(
     null,
   );
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [draggingReference, setDraggingReference] = useState(false);
   const [previewKey, setPreviewKey] = useState("");
   const [showRail, setShowRail] = useState(false);
   const [inspector, setInspector] = useState(false);
@@ -391,6 +394,23 @@ export function NewGeneration({ go, onGenerated }: Props) {
       // Local draft persistence is best-effort and never blocks the workflow.
     }
   }, [draft]);
+
+  useEffect(() => {
+    function preventFileNavigation(event: globalThis.DragEvent) {
+      if (
+        event.dataTransfer &&
+        Array.from(event.dataTransfer.types ?? []).includes("Files")
+      ) {
+        event.preventDefault();
+      }
+    }
+    window.addEventListener("dragover", preventFileNavigation);
+    window.addEventListener("drop", preventFileNavigation);
+    return () => {
+      window.removeEventListener("dragover", preventFileNavigation);
+      window.removeEventListener("drop", preventFileNavigation);
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -546,6 +566,33 @@ export function NewGeneration({ go, onGenerated }: Props) {
           ? q
           : q;
   const cloudEnabled = Boolean(cloudBackend?.enabled);
+  const localComponents = caps?.runtime_status?.local_components ?? null;
+  const localReadyForMode =
+    caps?.fixture_mode === true
+      ? Boolean(localBackend?.enabled)
+      : localComponents
+        ? draft.mode === "creative"
+          ? Boolean(
+              localComponents.mflux_edit_cli && localComponents.mflux_q8_cached,
+            )
+          : draft.mode === "fidelity" ||
+              (draft.mode === "hybrid" && draft.hybridSource === "supply")
+            ? Boolean(
+                localComponents.vision_dependencies &&
+                  localComponents.vision_model_cached,
+              )
+            : Boolean(
+                localComponents.mflux_scene_cli &&
+                  localComponents.mflux_q8_cached &&
+                  localComponents.vision_dependencies &&
+                  localComponents.vision_model_cached,
+              )
+        : Boolean(localBackend?.enabled);
+  const localModeReason = localReadyForMode
+    ? null
+    : caps?.runtime_status?.local_reason ??
+      localBackend?.reason ??
+      "Local runtime prerequisites are unavailable for this mode in the Studio Python environment. Start Studio with the existing local/vision environment and cached models (see docs/QUICKSTART.md).";
   const cloudPricing = cloudBackend?.pricing ?? null;
   const cloudModels = cloudBackend?.supported_models ?? [
     "flux-3-image-klein",
@@ -693,29 +740,8 @@ export function NewGeneration({ go, onGenerated }: Props) {
     }));
   };
 
-  async function uploadFile(kind: "reference" | "background", file: File) {
-    const response = await fetch(
-      "/api/v1/uploads?kind=" +
-        kind +
-        "&filename=" +
-        encodeURIComponent(file.name),
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": file.type || "application/octet-stream",
-        },
-        body: file,
-      },
-    );
-    const data: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      throw new Error(errorMessage(data, "The image could not be uploaded."));
-    }
-    return data as UploadInfo;
-  }
-
-  async function handleReferenceFiles(files: FileList | null) {
-    if (!files || !files.length) return;
+  async function handleReferenceFiles(files: FileList | File[] | null) {
+    if (!files || !files.length || uploading === "reference") return;
     const list = Array.from(files);
     setFormError(null);
     if (draft.mode !== "creative" && draft.references.length + list.length > 1) {
@@ -737,9 +763,14 @@ export function NewGeneration({ go, onGenerated }: Props) {
       return;
     }
     setUploading("reference");
+    setUploadStatus(
+      `Uploading ${list.length} reference image${list.length === 1 ? "" : "s"}…`,
+    );
     try {
       const added: UploadInfo[] = [];
-      for (const file of list) added.push(await uploadFile("reference", file));
+      for (const file of list) {
+        added.push(await uploadImageFile(file, "reference"));
+      }
       setDraft((current) => ({
         ...current,
         references: [...current.references, ...added],
@@ -747,7 +778,11 @@ export function NewGeneration({ go, onGenerated }: Props) {
         cloudReferenceTransferAcknowledged: false,
       }));
       if (!activePreview && added[0]) setPreviewKey(`ref:${added[0].id}`);
+      setUploadStatus(
+        `Uploaded ${added.length} reference image${added.length === 1 ? "" : "s"} · original bytes preserved · working copy normalized`,
+      );
     } catch (error) {
+      setUploadStatus(null);
       setFormError(
         error instanceof Error ? error.message : "The image could not be uploaded.",
       );
@@ -755,6 +790,31 @@ export function NewGeneration({ go, onGenerated }: Props) {
       setUploading(null);
       if (refsInput.current) refsInput.current.value = "";
     }
+  }
+
+  function onReferenceDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDraggingReference(true);
+  }
+
+  function onReferenceDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (
+      event.relatedTarget &&
+      event.currentTarget.contains(event.relatedTarget as Node)
+    ) {
+      return;
+    }
+    setDraggingReference(false);
+  }
+
+  function onReferenceDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    setDraggingReference(false);
+    const dropped = Array.from(event.dataTransfer.files ?? []);
+    if (dropped.length) void handleReferenceFiles(dropped);
   }
 
   async function handleBackgroundFile(files: FileList | null) {
@@ -770,7 +830,7 @@ export function NewGeneration({ go, onGenerated }: Props) {
     }
     setUploading("background");
     try {
-      const info = await uploadFile("background", file);
+      const info = await uploadImageFile(file, "background");
       setDraft((current) => ({
         ...current,
         background: { kind: "upload", info },
@@ -912,6 +972,13 @@ export function NewGeneration({ go, onGenerated }: Props) {
     const inferenceActive =
       draft.mode === "creative" ||
       (draft.mode === "hybrid" && draft.hybridSource === "generate");
+    if (effectiveBackend === "local" && !localReadyForMode) {
+      setFormError(
+        localModeReason ??
+          "Local runtime is unavailable for this mode in the Studio Python environment.",
+      );
+      return;
+    }
     if (inferenceActive && effectiveBackend === "cloud") {
       if (!cloudEnabled || !cloudEstimate) {
         setFormError(
@@ -1034,6 +1101,15 @@ export function NewGeneration({ go, onGenerated }: Props) {
       }
     >
       <aside className="source-rail">
+        <div
+          className={
+            "generation-reference-drop-area" +
+            (draggingReference ? " drag-over" : "")
+          }
+          onDragOver={onReferenceDragOver}
+          onDragLeave={onReferenceDragLeave}
+          onDrop={onReferenceDrop}
+        >
         <div className="rail-heading">
           <span>
             <Layers3 /> References
@@ -1046,10 +1122,14 @@ export function NewGeneration({ go, onGenerated }: Props) {
           ref={refsInput}
           className="visually-hidden"
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept={UPLOAD_ACCEPT}
           multiple={draft.mode === "creative"}
           aria-label="Upload reference image"
-          onChange={(event) => void handleReferenceFiles(event.target.files)}
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.currentTarget.value = "";
+            void handleReferenceFiles(files);
+          }}
         />
         <button
           className="upload-button"
@@ -1060,9 +1140,16 @@ export function NewGeneration({ go, onGenerated }: Props) {
           {uploading === "reference" ? "Uploading…" : "Add reference"}
         </button>
         <p className="rail-hint">
-          {draft.mode === "creative"
-            ? `Optional · ordered · up to ${maxRefs} images`
-            : "Required · one image"}
+          {draggingReference
+            ? "Drop images here to add references"
+            : draft.mode === "creative"
+              ? `Optional · ordered · up to ${maxRefs} images`
+              : "Required · one image"}
+        </p>
+        <p className="reference-upload-status" role="status">
+          {draggingReference
+            ? "Release to upload reference images"
+            : (uploadStatus ?? "")}
         </p>
         <div className="reference-list">
           {draft.references.map((ref, index) => {
@@ -1123,6 +1210,7 @@ export function NewGeneration({ go, onGenerated }: Props) {
                 : "Add one product reference photograph."}
             </p>
           )}
+        </div>
         </div>
         <div className="rail-heading history">
           <span>
@@ -1499,7 +1587,7 @@ export function NewGeneration({ go, onGenerated }: Props) {
                 ref={bgInput}
                 className="visually-hidden"
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept={UPLOAD_ACCEPT}
                 aria-label="Upload background image"
                 onChange={(event) => void handleBackgroundFile(event.target.files)}
               />
@@ -1933,8 +2021,9 @@ export function NewGeneration({ go, onGenerated }: Props) {
                         }));
                       }}
                     >
-                      <option value="local">
+                      <option value="local" disabled={!localReadyForMode}>
                         {localBackend?.label ?? "MFLUX Local"}
+                        {localReadyForMode ? "" : " (unavailable)"}
                       </option>
                       <option value="cloud" disabled={!cloudEnabled}>
                         {cloudBackend?.label ?? "BFL Cloud"}
@@ -1942,6 +2031,11 @@ export function NewGeneration({ go, onGenerated }: Props) {
                       </option>
                     </select>
                   </label>
+                  {!localReadyForMode && effectiveBackend === "local" && (
+                    <p className="section-help">
+                      <Cpu size={12} /> {localModeReason}
+                    </p>
+                  )}
                   {cloudBackend && !cloudEnabled && (
                     <p className="section-help">
                       <Cpu size={12} /> {cloudBackend.reason}
@@ -2246,7 +2340,18 @@ export function NewGeneration({ go, onGenerated }: Props) {
             <button
               className="primary-button"
               onClick={() => void handleSubmit()}
-              disabled={submitting || active || !caps || uploading !== null}
+              disabled={
+                submitting ||
+                active ||
+                !caps ||
+                uploading !== null ||
+                (effectiveBackend === "local" && !localReadyForMode)
+              }
+              title={
+                effectiveBackend === "local" && !localReadyForMode
+                  ? (localModeReason ?? undefined)
+                  : undefined
+              }
             >
               {submitting ? (
                 <LoaderCircle size={14} />

@@ -8,11 +8,14 @@ Never used for real inference or model downloads. Prompts may include
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
+import zlib
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -268,6 +271,23 @@ class FakeCloudBackend:
             )
         credits = 2.5 if is_flux31 else 0.8
         usd = 0.025 if is_flux31 else 0.008
+        original_bytes = None
+        original_format = None
+        if "CABX_TEST" in effective_prompt:
+            buf = io.BytesIO()
+            image.save(buf, format="PNG")
+            base = buf.getvalue()
+            chunk_type = b"caBX"
+            payload = b'{"c2pa":"synthetic-export-fixture"}'
+            chunk = (
+                struct.pack(">I", len(payload))
+                + chunk_type
+                + payload
+                + struct.pack(">I", zlib.crc32(chunk_type + payload) & 0xFFFFFFFF)
+            )
+            iend = base.rfind(b"IEND") - 4
+            original_bytes = base[:iend] + chunk + base[iend:]
+            original_format = "PNG"
         return BackendExecutionResult(
             image=image,
             model_name=model_name,
@@ -283,6 +303,8 @@ class FakeCloudBackend:
                 "currency": "USD",
             },
             metadata=metadata,
+            original_bytes=original_bytes,
+            original_format=original_format,
         )
 
 

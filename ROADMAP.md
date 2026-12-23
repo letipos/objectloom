@@ -1,8 +1,11 @@
 # Objectloom Roadmap
 
-**Status:** M1–M5 are accepted and verified. Technical hardening (R0.1), public
-documentation (R0.2/R0.3) and release metadata are complete for the first
-developer preview, `0.1.0-alpha.1`.
+**Status:** M1–M5 are accepted and verified. The first developer preview,
+`0.1.0-alpha.1`, is published. The M6/Studio Next workflow — including Quiet Craft
+Natural Canvas V3.1, review and approved-only export — is implemented and verified
+with model-free automated tests in release candidate `v0.2.0-alpha.1` (Python
+`0.2.0a1`, web `0.2.0-alpha.1`). Publication of that candidate is pending explicit
+owner approval; no next version has been tagged or pushed.
 
 ## Completed milestones
 
@@ -27,31 +30,37 @@ developer preview, `0.1.0-alpha.1`.
 - Record a short demo video once a public URL exists.
 - Continue with the research directions listed under "What's next" in the README.
 
-## Proposed M6 workflow (not implemented)
+## M6 / Studio Next workflow (release candidate v0.2.0-alpha.1)
 
-**Status: proposed future direction only.** The currently released product is
-Objectloom Studio `0.1.0a1` (M5.5). No M6 capability, adapter, calibrated score
-or implementation is shipped or claimed. The proposal is informed by the
+**Status:** M6.1 collections/workflow, M6.2 FLUX 3.1 Quality/Scene-only correctness
+and M6 final review/approved-only export are implemented in the release-candidate
+branch and verified with model-free automated tests (see
+[`docs/M6_FINAL_WORKFLOW.md`](docs/M6_FINAL_WORKFLOW.md) and
+[`docs/SCENE_PRESETS.md`](docs/SCENE_PRESETS.md)). The currently tagged public
+release remains Objectloom Studio `0.1.0a1` (M5.5); the `v0.2.0-alpha.1` candidate
+has not been tagged, pushed or published and no calibrated identity score is
+claimed. The direction is informed by the
 [Pottery Posner case study](docs/case-studies/pottery-posner/README.md).
 
-### Product vision (not a fully implemented feature set)
+### Implemented Studio Next workflow
 
 **Objectloom — An evidence-driven visual AI engine for controllable product
 photography.**
 
-The planned workflow is:
+The implemented workflow is:
 
-**`Reference → Scene → Generate → Compare → Evaluate → Human Review → Export`**
+**`Reference → Scene → Model Selection → Generate Collection → Compare → Evaluate → Approve / Reject / Regenerate → Export`**
 
-Upload a product reference, choose a reusable scene, generate candidates with
-selected local or cloud models, compare them against the reference, inspect
-scientifically interpretable identity evidence, explicitly review each
-candidate and export approved results. This is the proposed product vision, not
-a description of currently shipped Studio capabilities.
+Upload a product reference, choose a reusable versioned scene (Quiet Craft Natural
+Canvas V3.1 by default), edit Creative or separate Hybrid scene-only prompts for the
+collection, select capability-aware local/cloud/deterministic methods, inspect an
+immutable plan, generate candidates, compare them against the reference, inspect
+applicable scientific evidence, record an explicit hash-bound human decision and
+export approved-only byte-identical results with sanitized provenance.
 
-### Proposed M6 workflow
+### Studio Next contract summary
 
-| Stage | Operator experience | Required engineering contract |
+| Stage | Operator experience | Implemented contract |
 | --- | --- | --- |
 | Reference | Upload one product photo; optionally add views | Immutable normalized reference with hash, orientation and rights metadata |
 | Scene | Choose a saved scene or create one | Versioned preset with prompt, framing, light and optional clean background or style reference |
@@ -107,23 +116,24 @@ automatic publication.
    semantics, calibration version and confidence; allow `N/A` when unsupported.
 6. Keep exact-pixel checks separate and prevent automatic publication.
 
-### Proposed implementation sequence
+### Implementation status
 
-| Milestone | Proposed scope | Acceptance |
+| Milestone | Scope | Status |
 | --- | --- | --- |
-| M6.0 | Research protocol and test dataset | Versioned rubric, splits, failure labels and applicability definitions |
-| M6.1 | Scene library and batch run planning | Scene/model/candidate selection, cost and privacy preview, saved configuration |
-| M6.2 | Frontier adapters and mask correction | Integrate a frontier model only after capability verification, model-free tests, review/version masks before use and preserve existing local/CLI contracts |
-| M6.3 | Identity evaluation lab | Independent masks and region features; semantic failure detection experiments; held-out results; calibrated aggregate only if justified |
-| M6.4 | Review and regeneration loop | Compare all candidates; approve/reject with reasons; regenerate selected candidate as a new run; original evidence preserved |
-| M6.5 | Approved export and end-to-end acceptance | Full reference-to-reviewed-export workflow in local Studio with regression tests, local/cloud opt-in and explicit export lineage |
+| M6.0 | Research protocol and test dataset | Future research (partial study published: Pottery Posner case study) |
+| M6.1 | Scene library and batch run planning | Implemented and model-free verified in release candidate |
+| M6.2 | Frontier adapter (Creative reference editing only; masked edit still future) | Implemented: native FLUX 3.1 Quality adapter with capability/pricing/authorization/state-recovery tests; masked edit explicitly out of scope |
+| M6.3 | Identity evaluation lab (future research) | Not implemented: independent masks, semantic failure detection experiments and calibrated aggregate remain future research only if justified |
+| M6.4 | Review and regeneration loop | Implemented: hash-bound append-only approve/reject, optional qualitative checklist, failed-candidate retry and regeneration lineage with original evidence preserved |
+| M6.5 | Approved export and end-to-end acceptance | Implemented: approved-only byte-identical ZIP export with sanitized provenance/evidence/checksums and model-free browser/security tests |
+| M6.6 | Quiet Craft Natural Canvas V3.1 scene update | Implemented: immutable V3.1 preset default for new collections, exact prompts, V2/historical preservation, illustrative preview labelling |
 
-M6 ordering is proposed and starts only after the case study and demo. It
-preserves the local-first architecture, supervised worker, evidence semantics
-and cloud-disabled default. No database, distributed inference service or hosted
-multi-user application is required unless a new requirement justifies it.
+The release candidate preserves the local-first architecture, supervised worker,
+evidence semantics and cloud-disabled default. No database, distributed inference
+service or hosted multi-user application is required. Feature freeze is active for
+the `v0.2.0-alpha.1` release; items under future research are not part of it.
 
 ## Known non-blocking note
 
-- The production Studio build emits a Vite bundle-size warning
-  (`500.28 kB > 500 kB` chunk); the build succeeds and acceptance is unaffected.
+- The production Studio build emits a non-blocking Vite bundle-size advisory
+  (`>500 kB` chunk); the build succeeds and acceptance is unaffected.

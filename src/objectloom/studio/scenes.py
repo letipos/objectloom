@@ -24,6 +24,7 @@ from objectloom.contracts import (
 
 from .capabilities import (
     flux31_cloud_pricing,
+    local_runtime_status,
     studio_capabilities,
 )
 from .models import (
@@ -133,8 +134,8 @@ SCENE_MODE_LABELS = {
 }
 
 SCENE_GUIDED_REASON = (
-    "Not available in this preview: the current engine has no distinct "
-    "compatible scene-reference conditioning contract. Planned for a later M6 step."
+    "Unavailable in this preview: there is no distinct compatible scene-reference "
+    "conditioning contract in the current engine."
 )
 SCENE_LOCKED_REASON = (
     "Reuses an exact supplied or archived background artifact through Hybrid or "
@@ -193,10 +194,59 @@ def _compile_scene_only(prompt: SceneOnlyPromptInput) -> str:
         return ""
 
 
+# Exact owner-requested V3.1 prompts. They are stored verbatim as raw prompts so
+# compilation preserves the paragraph breaks and wording exactly.
+_QUIET_CRAFT_V31_CREATIVE_PROMPT = (
+    "Create an authentic product photograph of the referenced handmade object "
+    "for a small independent studio. Place the object on a continuous, gently "
+    "curved, warm ivory natural cotton canvas backdrop extending seamlessly "
+    "from beneath the object into the background, with no visible horizon "
+    "line, tabletop edge or wall junction. The background should remain "
+    "understated and visually calm.\n\n"
+    "Illuminate the scene with warm, directional natural sunlight from the "
+    "upper left, creating a distinct, realistically defined cast shadow "
+    "extending towards the lower right, natural contact shadows and gentle "
+    "highlights on the glazed surfaces. Use moderately pronounced contrast "
+    "while preserving detail in both highlights and shadows; avoid harsh "
+    "artificial lighting effects.\n\n"
+    "Use a balanced portrait composition with sufficient negative space around "
+    "the entire object and keep the whole object sharply in focus with natural "
+    "photographic perspective and accurate colours. Warm, tactile, quiet, "
+    "intimate and believable; preserve the referenced object's proportions, "
+    "geometry, glaze, patterns, metallic components where applicable, surface "
+    "texture and handmade imperfections; avoid props, additional objects, "
+    "pedestals, decorative fabrics, exaggerated saturation, artificial glow, "
+    "heavy background blur or synthetic 3D-render aesthetics."
+)
+
+_QUIET_CRAFT_V31_SCENE_ONLY_PROMPT = (
+    "Photorealistic interior photograph of an empty photography studio set. A "
+    "continuous, gently curved, warm ivory natural cotton canvas backdrop "
+    "extends seamlessly from the bare foreground floor into the background, "
+    "with no visible horizon line, tabletop edge or wall junction. The canvas "
+    "is smoothly stretched, with a fine, subtle woven texture and gentle "
+    "organic tonal variations. Avoid prominent wrinkles, creases, coarse "
+    "fabric texture or visible folds.\n\n"
+    "Warm, directional natural sunlight enters from the upper left, creating "
+    "gentle directional illumination, natural tonal gradients and moderately "
+    "pronounced contrast while retaining detail in highlights and shadows. "
+    "The atmosphere is warm, tactile, quiet and believable, with realistic "
+    "photographic perspective and restrained editorial styling.\n\n"
+    "Keep the centre and lower portion of the scene completely clear and "
+    "unoccupied. The backdrop and foreground must remain empty, with no "
+    "products, ceramics, vessels, props, furniture, pedestals, decorative "
+    "objects or text. Do not introduce isolated cast shadows from nonexistent "
+    "foreground objects."
+)
+
+
 # Verified product-free scene-only prompts used for the M6.1.3 generated
 # scene-library photographs. They describe only the empty environment, surface,
 # light, composition and mood; no product, glaze or preservation language.
 _SCENE_ONLY_PROMPTS: dict[str, dict[str, str]] = {
+    "quiet-craft-natural-canvas-v3-1": {
+        "raw_prompt": _QUIET_CRAFT_V31_SCENE_ONLY_PROMPT,
+    },
     "quiet-craft-natural-canvas-v2": {
         "scene": "Photorealistic interior photograph of an empty photography studio set.",
         "surface": (
@@ -309,6 +359,34 @@ _SCENE_ONLY_PROMPTS: dict[str, dict[str, str]] = {
 
 
 _SCENE_DEFINITIONS: tuple[dict, ...] = (
+    {
+        "id": "quiet-craft-natural-canvas-v3-1",
+        "material": "Smoothly stretched warm ivory cotton canvas with fine woven texture.",
+        "atmosphere": "Warm, tactile, understated, artisanal editorial photography.",
+        "lighting": (
+            "Directional natural sunlight from the upper left, moderately "
+            "pronounced contrast."
+        ),
+        "shadow_direction": ("Distinct natural cast shadow towards the lower right."),
+        "preview_image": "/scenes/quiet-craft-natural-canvas-v2.png",
+        "preview_note": (
+            "Illustrative procedural reference for the Quiet Craft direction; "
+            "not a verified V3.1 output and not a fixed background. The "
+            "private generated V2 preview photograph preserves its V2 "
+            "generation lineage."
+        ),
+        "version": "3.1",
+        "name": "Quiet Craft — Natural Canvas V3.1",
+        "tagline": ("Warm directional sunlight, calm ivory natural cotton canvas"),
+        "description": (
+            "The refined Quiet Craft direction: warm directional sunlight and "
+            "distinct natural shadows over a smoothly stretched warm ivory "
+            "cotton canvas with a fine, subtle weave. V3.1 reduces the visual "
+            "prominence of fabric wrinkles compared with V3 while retaining "
+            "improved directional lighting over the softer V2 baseline."
+        ),
+        "prompt": BriefInput(raw_prompt=_QUIET_CRAFT_V31_CREATIVE_PROMPT),
+    },
     {
         "id": "quiet-craft-natural-canvas-v2",
         "material": "Seamless warm off-white cotton canvas",
@@ -531,7 +609,10 @@ def scene_presets(
         else:
             preview_image = item.get("preview_image", "")
             preview_kind = "procedural_illustration"
-            preview_note = "Original procedural illustration of scene direction; not a fixed background."
+            preview_note = item.get(
+                "preview_note",
+                "Original procedural illustration of scene direction; not a fixed background.",
+            )
             generated_scene = None
         scene_only_data = _SCENE_ONLY_PROMPTS.get(item["id"])
         scene_only_prompt = (
@@ -549,6 +630,7 @@ def scene_presets(
                 material=item.get("material", ""),
                 atmosphere=item.get("atmosphere", ""),
                 lighting=item.get("lighting", ""),
+                shadow_direction=item.get("shadow_direction", ""),
                 preview_image=preview_image,
                 preview_kind=preview_kind,
                 preview_note=preview_note,
@@ -574,8 +656,11 @@ def get_scene(
     )
 
 
-def available_methods(allow_cloud: bool | None = None) -> list[MethodOption]:
-    caps = studio_capabilities(allow_cloud)
+def available_methods(
+    allow_cloud: bool | None = None, *, fixture_mode: bool = False
+) -> list[MethodOption]:
+    caps = studio_capabilities(allow_cloud, fixture_mode=fixture_mode)
+    local_status = local_runtime_status(fixture_mode=fixture_mode)
     local = next(backend for backend in caps.backends if backend.id == "local")
     cloud = next(backend for backend in caps.backends if backend.id == "cloud")
     local_model = local.default_model or (
@@ -583,7 +668,37 @@ def available_methods(allow_cloud: bool | None = None) -> list[MethodOption]:
     )
     local_quantization = local.default_quantization or "q8"
     cloud_enabled = cloud.enabled
-    local_enabled = local.enabled
+    cloud_reason = cloud.reason
+    creative_local_reason = (
+        local_status.reason_for_method("creative_local")
+        if not local_status.creative_ready
+        else None
+    )
+    hybrid_local_reason = (
+        local_status.reason_for_method("hybrid_local")
+        if not (local_status.scene_ready and local_status.vision_ready)
+        else None
+    )
+    vision_reason = (
+        local_status.reason_for_method("hybrid_locked")
+        if not local_status.vision_ready
+        else None
+    )
+    creative_local_enabled = (
+        local_status.creative_ready if not fixture_mode else local.enabled
+    )
+    hybrid_local_enabled = (
+        local_status.scene_ready and local_status.vision_ready
+        if not fixture_mode
+        else local.enabled
+    )
+    vision_enabled = local_status.vision_ready if not fixture_mode else local.enabled
+    hybrid_cloud_enabled = bool(
+        cloud_enabled and (local_status.vision_ready or fixture_mode)
+    )
+    hybrid_cloud_reason = cloud_reason or (
+        None if hybrid_cloud_enabled else vision_reason
+    )
 
     style_modes: list[str] = ["style_consistent"]
     locked_modes: list[str] = ["scene_locked"]
@@ -599,8 +714,8 @@ def available_methods(allow_cloud: bool | None = None) -> list[MethodOption]:
             backend="local",
             model=local_model,
             quantization=local_quantization,
-            enabled=local_enabled,
-            reason=local.reason,
+            enabled=creative_local_enabled,
+            reason=None if creative_local_enabled else creative_local_reason,
             max_candidates=4,
             scene_modes=style_modes,
             requires_reference_transfer_authorization=False,
@@ -620,7 +735,7 @@ def available_methods(allow_cloud: bool | None = None) -> list[MethodOption]:
             model=cloud.default_model,
             quantization=None,
             enabled=cloud_enabled,
-            reason=cloud.reason,
+            reason=cloud_reason,
             max_candidates=4,
             scene_modes=style_modes,
             requires_reference_transfer_authorization=True,
@@ -644,7 +759,7 @@ def available_methods(allow_cloud: bool | None = None) -> list[MethodOption]:
             model=FLUX31_QUALITY_MODEL_CLOUD,
             quantization=None,
             enabled=cloud_enabled,
-            reason=cloud.reason,
+            reason=cloud_reason,
             max_candidates=4,
             scene_modes=style_modes,
             requires_reference_transfer_authorization=True,
@@ -666,8 +781,8 @@ def available_methods(allow_cloud: bool | None = None) -> list[MethodOption]:
             backend="local",
             model=local_model,
             quantization=local_quantization,
-            enabled=local_enabled,
-            reason=local.reason,
+            enabled=hybrid_local_enabled,
+            reason=None if hybrid_local_enabled else hybrid_local_reason,
             max_candidates=4,
             scene_modes=style_modes,
             requires_reference_transfer_authorization=False,
@@ -685,8 +800,8 @@ def available_methods(allow_cloud: bool | None = None) -> list[MethodOption]:
             backend="cloud",
             model=cloud.default_model,
             quantization=None,
-            enabled=cloud_enabled,
-            reason=cloud.reason,
+            enabled=hybrid_cloud_enabled,
+            reason=hybrid_cloud_reason,
             max_candidates=4,
             scene_modes=style_modes,
             requires_reference_transfer_authorization=False,
@@ -705,8 +820,8 @@ def available_methods(allow_cloud: bool | None = None) -> list[MethodOption]:
             backend="local",
             model=None,
             quantization=None,
-            enabled=local_enabled,
-            reason=local.reason,
+            enabled=vision_enabled,
+            reason=None if vision_enabled else vision_reason,
             max_candidates=1,
             scene_modes=locked_modes,
             requires_background=True,
@@ -725,8 +840,8 @@ def available_methods(allow_cloud: bool | None = None) -> list[MethodOption]:
             backend="local",
             model=None,
             quantization=None,
-            enabled=local_enabled,
-            reason=local.reason,
+            enabled=vision_enabled,
+            reason=None if vision_enabled else vision_reason,
             max_candidates=1,
             scene_modes=locked_modes,
             requires_background=True,

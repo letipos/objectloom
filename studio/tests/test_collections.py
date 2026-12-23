@@ -138,6 +138,7 @@ def test_scenes_and_methods_expose_versioned_presets_and_capability_checks(app_f
     app = app_factory()
     scenes = call(app, "GET", "/api/v1/scenes").json()
     assert [scene["name"] for scene in scenes] == [
+        "Quiet Craft — Natural Canvas V3.1",
         "Quiet Craft — Natural Canvas V2",
         "Quiet Gallery",
         "Mediterranean Minimal",

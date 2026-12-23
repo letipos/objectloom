@@ -859,7 +859,9 @@ def test_queued_job_resumes_after_process_restart(tmp_path):
     job_id = "b" * 32
     work_dir = state / "work" / job_id
     work_dir.mkdir(parents=True)
-    spec, summary = build_job_spec(request, store, runs.resolve(), work_dir, job_id)
+    spec, summary = build_job_spec(
+        request, store, runs.resolve(), work_dir, job_id, fixture_mode=True
+    )
     write_json_atomic(work_dir / "request.json", spec)
     jobs = state / "jobs"
     jobs.mkdir(parents=True, exist_ok=True)

@@ -196,6 +196,9 @@ def run_creative(
             "reference_hashes": [],
             "provider_request_id": None,
         },
+        "prompt_lineage": (
+            dict(request.prompt_lineage) if request.prompt_lineage is not None else None
+        ),
         "failure": None,
     }
     stage = "start"

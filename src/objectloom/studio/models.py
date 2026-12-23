@@ -205,6 +205,25 @@ class BackendCapabilityInfo(BaseModel):
     model_capabilities: list[CloudModelCapability] = Field(default_factory=list)
 
 
+class RuntimeStatus(BaseModel):
+    """Authoritative runtime readiness for honest Studio indicators/preflight."""
+
+    fixture_mode: bool = False
+    environment: Literal["fixture", "virtualenv", "system"] = "system"
+    python_version: str = ""
+    local_available: bool = False
+    local_reason: str | None = None
+    local_components: dict[str, bool] = Field(default_factory=dict)
+    cloud_opt_in: bool = False
+    cloud_credentials_available: bool = False
+    cloud_enabled: bool = False
+    cloud_status: Literal[
+        "disabled_by_default", "missing_credentials", "enabled", "no_models"
+    ] = "disabled_by_default"
+    cloud_reason: str | None = None
+    cloud_models_available: bool = False
+
+
 class Capabilities(BaseModel):
     modes: list[Mode]
     backends: list[BackendCapabilityInfo]
@@ -222,6 +241,7 @@ class Capabilities(BaseModel):
     shadow_defaults: dict[str, Any]
     alpha_defaults: dict[str, int]
     fixture_mode: bool = False
+    runtime_status: RuntimeStatus | None = None
 
 
 class BriefInput(BaseModel):
@@ -328,6 +348,7 @@ class ScenePreset(BaseModel):
     material: str = ""
     atmosphere: str = ""
     lighting: str = ""
+    shadow_direction: str = ""
     preview_image: str = ""
     preview_kind: Literal["procedural_illustration", "generated_photograph"] = (
         "procedural_illustration"
@@ -406,6 +427,24 @@ class CollectionCloudAuthorization(BaseModel):
     reference_transfer_acknowledged: bool = False
 
 
+class PromptLineageEntry(BaseModel):
+    effective_prompt: str
+    original_prompt: str = ""
+    modified: bool = False
+    sha256: str = ""
+
+
+class PromptLineage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    contract: Literal["objectloom.prompt_lineage.v1"] = "objectloom.prompt_lineage.v1"
+    original_preset_id: str
+    original_preset_version: str
+    prompt_source: Literal["preset_default", "preset_edited", "custom"]
+    creative_prompt: PromptLineageEntry
+    scene_only_prompt: PromptLineageEntry
+
+
 class CollectionCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -420,12 +459,24 @@ class CollectionCreateRequest(BaseModel):
     expected_plan_hash: str | None = Field(default=None, min_length=64, max_length=64)
 
 
+class ReviewChecklist(BaseModel):
+    """Optional qualitative human observations (never scientific scores)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    shape_and_proportions: Literal["consistent", "concern"] | None = None
+    color_and_material_appearance: Literal["consistent", "concern"] | None = None
+    distinctive_surface_details: Literal["consistent", "concern"] | None = None
+    missing_or_additional_components: Literal["consistent", "concern"] | None = None
+
+
 class CollectionDecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     decision: CollectionDecision
     reviewer: str = Field(min_length=1, max_length=120)
     reason: str = Field(default="", max_length=2000)
+    review_checklist: ReviewChecklist | None = None
 
 
 class CollectionRegenerateRequest(BaseModel):
@@ -435,6 +486,57 @@ class CollectionRegenerateRequest(BaseModel):
         default=None, min_length=64, max_length=64
     )
     cloud_cost_authorization: CollectionCloudAuthorization | None = None
+
+
+class CollectionExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_snapshot_hash: str | None = Field(
+        default=None, min_length=64, max_length=64
+    )
+
+
+class ExportExclusion(BaseModel):
+    candidate_id: str
+    label: str
+    status: str
+    reason_code: str
+    reason: str
+
+
+class ExportCandidateSummary(BaseModel):
+    candidate_id: str
+    label: str
+    export_file: str
+    method_id: str
+    method_label: str
+    mode: Mode
+    backend: str
+    model: str | None = None
+    output_width: int
+    output_height: int
+    output_bytes: int
+    output_sha256: str
+    decision_id: str
+    reviewer: str
+    approved_at: str
+
+
+class CollectionExportPlan(BaseModel):
+    schema_version: Literal["objectloom.export.plan.v1"] = "objectloom.export.plan.v1"
+    collection_id: str
+    collection_name: str
+    snapshot_hash: str
+    eligible_count: int
+    excluded_count: int
+    estimated_image_payload_bytes: int
+    max_image_payload_bytes: int
+    can_export: bool
+    eligible: list[ExportCandidateSummary] = Field(default_factory=list)
+    exclusions: list[ExportExclusion] = Field(default_factory=list)
+    state: str
+    disclaimer: str
+    generated_at: str
 
 
 class GenerationRequest(BaseModel):
@@ -457,6 +559,7 @@ class GenerationRequest(BaseModel):
     support_anchor: SupportAnchorInput | None = None
     alpha_policy: AlphaPolicyInput = Field(default_factory=AlphaPolicyInput)
     cloud_cost_authorization: CloudCostAuthorization | None = None
+    prompt_lineage: PromptLineage | None = None
 
 
 class JobError(BaseModel):
@@ -561,10 +664,17 @@ class CollectionSceneSnapshot(BaseModel):
     custom: bool
     prompt: BriefInput
     compiled_prompt: str
+    original_compiled_prompt: str = ""
+    creative_prompt_modified: bool = False
     scene_only_prompt: SceneOnlyPromptInput = Field(
         default_factory=SceneOnlyPromptInput
     )
     scene_only_compiled_prompt: str = ""
+    original_scene_only_compiled_prompt: str = ""
+    scene_only_prompt_modified: bool = False
+    prompt_source: Literal["preset_default", "preset_edited", "custom"] = (
+        "preset_default"
+    )
 
 
 class CollectionCandidatePlanItem(BaseModel):
@@ -615,6 +725,7 @@ class CollectionDecisionRecord(BaseModel):
     decision: CollectionDecision
     reviewer: str
     reason: str = ""
+    review_checklist: ReviewChecklist = Field(default_factory=ReviewChecklist)
     created_at: str
     scope: Literal["collection_identity_review"] = "collection_identity_review"
     commercial_publication_approval: Literal[False] = False

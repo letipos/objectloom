@@ -107,21 +107,21 @@ test("collection workflow: upload, scene, multi-method plan, generation, compare
   await page.locator(".technical-details summary").click();
   await page.getByRole("button", { name: /Continue to scene/ }).click();
   await expect(page.getByRole("heading", { name: "Scene", exact: true })).toBeVisible();
-  await expect(page.locator(".scene-card")).toHaveCount(4);
-  await expect(page.locator(".scene-preview img")).toHaveCount(4);
+  await expect(page.locator(".scene-card")).toHaveCount(5);
+  await expect(page.locator(".scene-preview img")).toHaveCount(5);
   await expect(page.locator(".scene-custom-action")).toContainText("Custom scene");
   await expect(page.locator(".scene-library-note")).toContainText(
     "do not guarantee the same background pixels",
   );
   await expect(
-    page.getByRole("button", { name: /Quiet Craft — Natural Canvas V2/ }),
+    page.getByRole("button", { name: /Quiet Craft — Natural Canvas V3\.1/ }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(
     page.locator(".scene-card").first().locator(".scene-preview img"),
   ).toBeVisible();
   const guided = page.getByRole("button", { name: /Scene-guided/ });
   await expect(guided).toBeDisabled();
-  await expect(page.getByText(/Not available in M6.1/)).toBeVisible();
+  await expect(page.locator(".scene-mode-note").filter({ hasText: "Unavailable in this preview" })).toBeVisible();
   await page.locator(".scene-custom-action").click();
   await expect(page.getByLabel("Custom scene prompt")).toBeVisible();
   await page.locator(".scene-card").first().click();
@@ -139,8 +139,11 @@ test("collection workflow: upload, scene, multi-method plan, generation, compare
   await expect(
     page.getByLabel("Candidate count for Creative · MFLUX Local"),
   ).toHaveValue("2");
+  await page.getByRole("tab", { name: /Hybrid/ }).click();
   await page.getByLabel("Hybrid · MFLUX Local scene").check();
-  await expect(page.locator(".method-card.selected")).toHaveCount(2);
+  await expect(page.locator(".model-row.selected")).toHaveCount(1);
+  await expect(page.locator(".method-selection-summary")).toContainText("2 methods selected");
+  await page.getByRole("tab", { name: /Creative/ }).click();
   const advanced = page.locator(".collection-advanced");
   await expect(advanced).not.toHaveAttribute("open", "");
   await advanced.locator("summary").click();
@@ -161,15 +164,17 @@ test("collection workflow: upload, scene, multi-method plan, generation, compare
   );
   await page.locator(".create-steps button").nth(1).click();
   await expect(
-    page.getByRole("button", { name: /Quiet Craft — Natural Canvas V2/ }),
+    page.getByRole("button", { name: /Quiet Craft — Natural Canvas V3\.1/ }),
   ).toHaveAttribute("aria-pressed", "true");
   await page.locator(".create-steps button").nth(2).click();
   await expect(
     page.getByRole("checkbox", { name: "Creative · MFLUX Local" }),
   ).toBeChecked();
+  await page.getByRole("tab", { name: /Hybrid/ }).click();
   await expect(
     page.getByRole("checkbox", { name: "Hybrid · MFLUX Local scene" }),
   ).toBeChecked();
+  await page.getByRole("tab", { name: /Creative/ }).click();
 
   await page.getByRole("button", { name: /Continue to plan/ }).click();
   await expect(page.getByRole("heading", { name: "Plan", exact: true })).toBeVisible();

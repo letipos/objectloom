@@ -28,6 +28,14 @@ import {
   type Workspace,
 } from "../data";
 import { Empty, Photo } from "./Common";
+import { ExportPanel } from "./ExportPanel";
+import {
+  ChecklistFields,
+  DecisionChecklistSummary,
+  checklistPayload,
+  emptyChecklist,
+  type ChecklistState,
+} from "./ReviewChecklist";
 import { Viewport, ZoomBar, middle, type Center } from "./Viewport";
 
 const MODE_LABELS: Record<string, string> = {
@@ -71,10 +79,15 @@ async function responseError(response: Response, fallback: string) {
 function CandidateMeta({
   collection,
   candidate,
+  onSelectCandidate,
 }: {
   collection: Collection;
   candidate: CollectionCandidate;
+  onSelectCandidate: (id: string) => void;
 }) {
+  const successors = collection.candidates.filter(
+    (item) => item.regenerated_from === candidate.id,
+  );
   return (
     <dl className="candidate-meta">
       <div>
@@ -152,21 +165,31 @@ function CandidateMeta({
             Regenerated from{" "}
             <button
               className="inline-link"
-              onClick={() => {
-                const target = collection.candidates.find(
-                  (item) => item.id === candidate.regenerated_from,
-                );
-                if (target) {
-                  window.location.hash = new URLSearchParams({
-                    view: "Collections",
-                    collection: collection.id,
-                  }).toString();
-                }
-              }}
+              onClick={() =>
+                onSelectCandidate(candidate.regenerated_from || "")
+              }
             >
               {candidate.regenerated_from}
             </button>
             <small>Original candidate preserved unchanged</small>
+          </dd>
+        </div>
+      )}
+      {successors.length > 0 && (
+        <div>
+          <dt>Subsequent candidates</dt>
+          <dd className="lineage-list">
+            {successors.map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                className="inline-link"
+                onClick={() => onSelectCandidate(item.id)}
+              >
+                {item.id} · {STATUS_LABELS[item.status] ?? pretty(item.status)}
+              </button>
+            ))}
+            <small>Linked recovery/regeneration attempts; originals preserved</small>
           </dd>
         </div>
       )}
@@ -292,6 +315,11 @@ function EvidencePanel({
           </div>
         </div>
       )}
+      <p className="section-help evidence-scope-note">
+        Exact opaque-pixel preservation is deterministic only for Fidelity/Hybrid
+        with an effective engine mask; it does not prove complete semantic product
+        identity or rule out additional objects outside the protected region.
+      </p>
     </section>
   );
 }
@@ -328,6 +356,9 @@ export function Collections({
     }
   });
   const [reason, setReason] = useState("");
+  const [checklist, setChecklist] = useState<ChecklistState>(() =>
+    emptyChecklist(),
+  );
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [regenBusy, setRegenBusy] = useState(false);
@@ -471,6 +502,7 @@ export function Collections({
     setZoom(0);
     setCenter(middle);
     setReason("");
+    setChecklist(emptyChecklist());
     setDecisionError(null);
     setRegenError(null);
     setCloudRegenAck(false);
@@ -561,6 +593,9 @@ export function Collections({
             decision,
             reviewer: name,
             reason: reason.trim(),
+            ...(checklistPayload(checklist)
+              ? { review_checklist: checklistPayload(checklist) }
+              : {}),
           }),
         },
       );
@@ -575,6 +610,7 @@ export function Collections({
         current.map((item) => (item.id === updated.id ? updated : item)),
       );
       setReason("");
+      setChecklist(emptyChecklist());
     } catch (error) {
       setDecisionError(
         error instanceof Error
@@ -930,6 +966,8 @@ export function Collections({
         </div>
       </div>
 
+      <ExportPanel collection={selected} className="collection-export" />
+
       {detailError && (
         <div className="collection-banner error" role="alert">
           <AlertTriangle size={15} /> {detailError}
@@ -1150,7 +1188,11 @@ export function Collections({
                     </div>
                   )}
                 </div>
-                <CandidateMeta collection={selected} candidate={candidate} />
+                <CandidateMeta
+                  collection={selected}
+                  candidate={candidate}
+                  onSelectCandidate={setSelectedCandidateId}
+                />
               </section>
 
               <EvidencePanel
@@ -1193,6 +1235,7 @@ export function Collections({
                       {latestDecision.reviewer} · {latestDecision.created_at}
                     </small>
                     {latestDecision.reason && <p>{latestDecision.reason}</p>}
+                    <DecisionChecklistSummary decision={latestDecision} />
                     <code title={latestDecision.candidate_sha256}>
                       {latestDecision.candidate_sha256.slice(0, 16)}…
                     </code>
@@ -1217,6 +1260,7 @@ export function Collections({
                 )}
                 {candidate.status === "succeeded" ? (
                   <>
+                    <ChecklistFields value={checklist} onChange={setChecklist} />
                     <label className="field">
                       <span>Reviewer identity</span>
                       <input
@@ -1284,7 +1328,11 @@ export function Collections({
                     onClick={() => void regenerate()}
                   >
                     <RefreshCw size={14} />{" "}
-                    {regenBusy ? "Adding candidate…" : "Regenerate as new candidate"}
+                    {regenBusy
+                      ? "Adding candidate…"
+                      : candidate.status === "failed"
+                        ? "Retry as new candidate"
+                        : "Regenerate as new candidate"}
                   </button>
                 </div>
                 <p className="section-help">

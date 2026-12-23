@@ -11,6 +11,7 @@ from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -43,6 +44,8 @@ from .models import (
     Collection,
     CollectionCreateRequest,
     CollectionDecisionRequest,
+    CollectionExportPlan,
+    CollectionExportRequest,
     CollectionPlan,
     CollectionRegenerateRequest,
     EvaluationContext,
@@ -236,7 +239,10 @@ def create_app(
 
     @app.get("/api/v1/methods", response_model=list[MethodOption])
     def methods() -> list[MethodOption]:
-        return available_methods(supervisor.allow_cloud)
+        return available_methods(
+            supervisor.allow_cloud,
+            fixture_mode=supervisor.worker_plugin is not None,
+        )
 
     @app.post("/api/v1/collections/plan", response_model=CollectionPlan)
     async def collection_plan(request: CollectionCreateRequest) -> CollectionPlan:
@@ -293,6 +299,36 @@ def create_app(
             collection_id,
             candidate_id,
             request or CollectionRegenerateRequest(),
+        )
+
+    @app.get(
+        "/api/v1/collections/{collection_id}/export/plan",
+        response_model=CollectionExportPlan,
+    )
+    def collection_export_plan(collection_id: str) -> CollectionExportPlan:
+        return collections.export_plan(collection_id)
+
+    @app.post("/api/v1/collections/{collection_id}/export")
+    async def collection_export(
+        collection_id: str,
+        request: CollectionExportRequest | None = None,
+    ) -> FileResponse:
+        path, meta = await run_in_threadpool(
+            collections.export_package,
+            collection_id,
+            request or CollectionExportRequest(),
+        )
+        return FileResponse(
+            path,
+            media_type="application/zip",
+            filename=meta["filename"],
+            headers={
+                "Cache-Control": "no-store",
+                "X-Objectloom-Export-Schema": meta["schema_version"],
+                "X-Objectloom-Export-SHA256": meta["archive_sha256"],
+                "X-Objectloom-Export-Eligible": str(meta["eligible_count"]),
+            },
+            background=BackgroundTask(path.unlink, missing_ok=True),
         )
 
     @app.post("/api/v1/uploads", response_model=UploadInfo, status_code=201)

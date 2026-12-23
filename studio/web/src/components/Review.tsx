@@ -27,6 +27,14 @@ import {
   type Workspace,
 } from "../data";
 import { Empty, Photo } from "./Common";
+import { ExportPanel } from "./ExportPanel";
+import {
+  ChecklistFields,
+  DecisionChecklistSummary,
+  checklistPayload,
+  emptyChecklist,
+  type ChecklistState,
+} from "./ReviewChecklist";
 import { Viewport, ZoomBar, middle, type Center } from "./Viewport";
 
 const MODE_LABELS: Record<string, string> = {
@@ -115,6 +123,9 @@ export function Review({
     }
   });
   const [reason, setReason] = useState("");
+  const [checklist, setChecklist] = useState<ChecklistState>(() =>
+    emptyChecklist(),
+  );
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [regenBusy, setRegenBusy] = useState(false);
@@ -277,6 +288,7 @@ export function Review({
     setZoom(0);
     setCenter(middle);
     setReason("");
+    setChecklist(emptyChecklist());
     setDecisionError(null);
     setRegenError(null);
     setCloudRegenAck(false);
@@ -347,12 +359,18 @@ export function Review({
     }
     setDecisionBusy(true);
     try {
+      const checklistValue = checklistPayload(checklist);
       const response = await fetch(
         `/api/v1/collections/${encodeURIComponent(selected.id)}/candidates/${encodeURIComponent(candidate.id)}/decision`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ decision, reviewer: name, reason: reason.trim() }),
+          body: JSON.stringify({
+            decision,
+            reviewer: name,
+            reason: reason.trim(),
+            ...(checklistValue ? { review_checklist: checklistValue } : {}),
+          }),
         },
       );
       if (!response.ok) {
@@ -364,6 +382,7 @@ export function Review({
         current.map((item) => (item.id === updated.id ? updated : item)),
       );
       setReason("");
+      setChecklist(emptyChecklist());
     } catch (error) {
       setDecisionError(error instanceof Error ? error.message : "Decision could not be saved.");
     } finally {
@@ -484,6 +503,11 @@ export function Review({
   const readyCount = selected.candidates.filter(
     (item) => item.status === "succeeded",
   ).length;
+  const linkedSuccessors = candidate
+    ? selected.candidates.filter(
+        (item) => item.regenerated_from === candidate.id,
+      )
+    : [];
   const collectionStarted = selected.started_at
     ? Date.parse(selected.started_at)
     : NaN;
@@ -773,10 +797,12 @@ export function Review({
                       {decision.reviewer} · {decision.created_at}
                     </small>
                     {decision.reason && <p>{decision.reason}</p>}
+                    <DecisionChecklistSummary decision={decision} />
                   </div>
                 )}
                 {candidate.status === "succeeded" ? (
                   <>
+                    <ChecklistFields value={checklist} onChange={setChecklist} />
                     <label className="field compact">
                       <span>Reviewer</span>
                       <input
@@ -874,6 +900,75 @@ export function Review({
                       </p>
                     )}
                   </>
+                ) : candidate.status === "failed" ? (
+                  <div className="failed-recovery">
+                    <p className="section-help">
+                      {candidate.error?.message ??
+                        "Generation failed before producing an artifact."}
+                    </p>
+                    <p className="section-help">
+                      Retry appends a new candidate and preserves this failed run
+                      unchanged.
+                    </p>
+                    <div className="review-actions-row">
+                      <button
+                        className="primary-button"
+                        disabled={regenBusy || candidate.deterministic}
+                        onClick={() => void regenerate()}
+                      >
+                        <RefreshCw size={14} />{" "}
+                        {regenBusy ? "Adding…" : "Retry as new candidate"}
+                      </button>
+                    </div>
+                    {candidate.deterministic && (
+                      <p className="section-help">
+                        Deterministic composite candidates cannot be retried.
+                      </p>
+                    )}
+                    {candidate.backend === "cloud" && (
+                      <details className="cloud-regen-panel compact-details">
+                        <summary>Cloud re-authorization</summary>
+                        <label className="checkbox-row">
+                          <input
+                            type="checkbox"
+                            aria-label="Authorize regenerated candidate cloud cost"
+                            checked={cloudRegenAck}
+                            onChange={(event) => setCloudRegenAck(event.target.checked)}
+                          />
+                          Authorize new cloud cost (USD{" "}
+                          {(candidate.estimated_usd || 0.009).toFixed(4)})
+                        </label>
+                        {candidate.requires_reference_transfer && (
+                          <label className="checkbox-row">
+                            <input
+                              type="checkbox"
+                              aria-label="Authorize regenerated candidate reference transfer"
+                              checked={cloudRegenTransferAck}
+                              onChange={(event) =>
+                                setCloudRegenTransferAck(event.target.checked)
+                              }
+                            />
+                            Authorize reference transfer to BFL
+                          </label>
+                        )}
+                        <label className="field compact">
+                          <span>Max authorized USD</span>
+                          <input
+                            type="number"
+                            step="0.001"
+                            aria-label="Max authorized regenerate USD"
+                            value={cloudRegenMax}
+                            onChange={(event) => setCloudRegenMax(event.target.value)}
+                          />
+                        </label>
+                      </details>
+                    )}
+                    {regenError && (
+                      <p className="form-error" role="alert">
+                        <AlertTriangle size={13} /> {regenError}
+                      </p>
+                    )}
+                  </div>
                 ) : (
                   <p className="section-help">
                     Review actions become available when generation produces a verifiable artifact.
@@ -897,6 +992,7 @@ export function Review({
               </section>
 
               <div className="review-side-scroll">
+              <ExportPanel collection={selected} className="compact" />
               <section className="review-side-section review-evidence-section">
                 <div className="review-side-heading">
                   <span className="context">Evidence</span>
@@ -949,6 +1045,12 @@ export function Review({
                     no calibrated aggregate identity score is available.
                   </p>
                 )}
+                <p className="section-help evidence-scope-note">
+                  Exact opaque-pixel preservation applies only to Fidelity/Hybrid
+                  with an effective mask and does not prove complete semantic
+                  product identity or absence of additional objects outside the
+                  protected region.
+                </p>
               </section>
 
               <section className="review-side-section review-glance">
@@ -1005,6 +1107,41 @@ export function Review({
                         : "—"}
                     </dd>
                   </div>
+                  {candidate.regenerated_from && (
+                    <div>
+                      <dt>Recovery lineage</dt>
+                      <dd>
+                        New candidate from{" "}
+                        <button
+                          type="button"
+                          className="inline-link"
+                          onClick={() =>
+                            setSelectedCandidateId(candidate.regenerated_from || "")
+                          }
+                        >
+                          {candidate.regenerated_from}
+                        </button>
+                        ; original preserved
+                      </dd>
+                    </div>
+                  )}
+                  {linkedSuccessors.length > 0 && (
+                    <div>
+                      <dt>Subsequent candidates</dt>
+                      <dd className="lineage-list">
+                        {linkedSuccessors.map((item) => (
+                          <button
+                            type="button"
+                            key={item.id}
+                            className="inline-link"
+                            onClick={() => setSelectedCandidateId(item.id)}
+                          >
+                            {item.id} · {candidateStatusLabel(item)}
+                          </button>
+                        ))}
+                      </dd>
+                    </div>
+                  )}
                 </dl>
               </section>
 

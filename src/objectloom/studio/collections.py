@@ -38,6 +38,7 @@ from .capabilities import (
     cloud_model_supports_steps,
 )
 from .errors import StudioError
+from .export import build_export_package, build_export_plan
 from .jobs import IDEMPOTENCY_KEY, JobSupervisor, build_job_spec
 from .models import (
     BackgroundFitInfo,
@@ -52,6 +53,8 @@ from .models import (
     CollectionDecisionRecord,
     CollectionDecisionRequest,
     CollectionEvent,
+    CollectionExportPlan,
+    CollectionExportRequest,
     CollectionMethodSelection,
     CollectionPlan,
     CollectionReferenceInfo,
@@ -59,6 +62,9 @@ from .models import (
     CollectionSceneSnapshot,
     GenerationJob,
     GenerationRequest,
+    PromptLineage,
+    PromptLineageEntry,
+    ReviewChecklist,
     SceneModeSupport,
     SceneOnlyPromptInput,
 )
@@ -69,6 +75,7 @@ COLLECTION_ID = re.compile(r"[a-f0-9]{32}")
 CANDIDATE_ID = re.compile(r"c[0-9]{2,4}")
 MAX_COLLECTION_CANDIDATES = 12
 TERMINAL_COLLECTION = {"succeeded", "partial", "failed", "cancelled"}
+MAX_SCENE_PROMPT_CHARS = 6000
 
 
 def _now() -> str:
@@ -115,6 +122,32 @@ def _compile_scene_only(brief: SceneOnlyPromptInput) -> str:
         ).compile_prompt()
     except InvalidInputError as exc:
         raise StudioError("invalid_input", str(exc), 400) from None
+
+
+def _prompt_lineage_for_scene(snapshot: CollectionSceneSnapshot) -> PromptLineage:
+    def entry(effective: str, original: str, modified: bool) -> PromptLineageEntry:
+        return PromptLineageEntry(
+            effective_prompt=effective,
+            original_prompt=original,
+            modified=modified,
+            sha256=hashlib.sha256(effective.encode("utf-8")).hexdigest(),
+        )
+
+    return PromptLineage(
+        original_preset_id=snapshot.id,
+        original_preset_version=snapshot.version,
+        prompt_source=snapshot.prompt_source,
+        creative_prompt=entry(
+            snapshot.compiled_prompt,
+            snapshot.original_compiled_prompt,
+            snapshot.creative_prompt_modified,
+        ),
+        scene_only_prompt=entry(
+            snapshot.scene_only_compiled_prompt,
+            snapshot.original_scene_only_compiled_prompt,
+            snapshot.scene_only_prompt_modified,
+        ),
+    )
 
 
 def _fit_preview(
@@ -331,6 +364,10 @@ class CollectionManager:
                 ),
                 400,
             )
+        original_creative = preset.compiled_prompt
+        original_scene_only = preset.scene_only_compiled_prompt
+        creative_modified = False
+        scene_only_modified = False
         if preset.custom:
             if scene_input.custom_prompt is None or not _brief_has_content(
                 scene_input.custom_prompt
@@ -342,33 +379,84 @@ class CollectionManager:
                 )
             prompt = scene_input.custom_prompt
             compiled = _compile_brief(prompt)
+            if not compiled:
+                raise StudioError(
+                    "invalid_input", "Custom Scene prompt cannot be empty.", 400
+                )
+            if len(compiled) > MAX_SCENE_PROMPT_CHARS:
+                raise StudioError(
+                    "invalid_input",
+                    f"Custom Scene prompt must be at most {MAX_SCENE_PROMPT_CHARS} characters.",
+                    400,
+                )
             scene_only_prompt = (
                 scene_input.scene_only_prompt
                 if scene_input.scene_only_prompt is not None
                 else SceneOnlyPromptInput()
             )
             scene_only_compiled = ""
+            prompt_source = "custom"
         else:
-            if scene_input.custom_prompt is not None and _brief_has_content(
-                scene_input.custom_prompt
-            ):
-                raise StudioError(
-                    "invalid_input",
-                    "Custom prompts are only accepted with the Custom Scene preset.",
-                    400,
-                )
-            if scene_input.scene_only_prompt is not None and _brief_has_content(
-                scene_input.scene_only_prompt
-            ):
-                raise StudioError(
-                    "invalid_input",
-                    "Custom scene-only prompts are only accepted with the Custom Scene preset.",
-                    400,
-                )
             prompt = preset.prompt
             compiled = preset.compiled_prompt
+            if scene_input.custom_prompt is not None:
+                if not _brief_has_content(scene_input.custom_prompt):
+                    raise StudioError(
+                        "invalid_input",
+                        "Edited Creative / style-consistent prompt cannot be empty.",
+                        400,
+                    )
+                candidate_compiled = _compile_brief(scene_input.custom_prompt)
+                if not candidate_compiled:
+                    raise StudioError(
+                        "invalid_input",
+                        "Edited Creative / style-consistent prompt cannot be empty.",
+                        400,
+                    )
+                if len(candidate_compiled) > MAX_SCENE_PROMPT_CHARS:
+                    raise StudioError(
+                        "invalid_input",
+                        f"Scene prompt must be at most {MAX_SCENE_PROMPT_CHARS} characters.",
+                        400,
+                    )
+                if candidate_compiled != preset.compiled_prompt:
+                    prompt = scene_input.custom_prompt
+                    compiled = candidate_compiled
+                    creative_modified = True
             scene_only_prompt = preset.scene_only_prompt
             scene_only_compiled = preset.scene_only_compiled_prompt
+            if scene_input.scene_only_prompt is not None:
+                if not _brief_has_content(scene_input.scene_only_prompt):
+                    raise StudioError(
+                        "invalid_input",
+                        "Edited Hybrid scene-only prompt cannot be empty.",
+                        400,
+                    )
+                candidate_scene_only = _compile_scene_only(
+                    scene_input.scene_only_prompt
+                )
+                if not candidate_scene_only:
+                    raise StudioError(
+                        "invalid_input",
+                        "Edited Hybrid scene-only prompt cannot be empty.",
+                        400,
+                    )
+                if len(candidate_scene_only) > MAX_SCENE_PROMPT_CHARS:
+                    raise StudioError(
+                        "invalid_input",
+                        "Hybrid scene-only prompt must be at most "
+                        f"{MAX_SCENE_PROMPT_CHARS} characters.",
+                        400,
+                    )
+                if candidate_scene_only != preset.scene_only_compiled_prompt:
+                    scene_only_prompt = scene_input.scene_only_prompt
+                    scene_only_compiled = candidate_scene_only
+                    scene_only_modified = True
+            prompt_source = (
+                "preset_edited"
+                if (creative_modified or scene_only_modified)
+                else "preset_default"
+            )
         if any(
             bool(getattr(scene_only_prompt, name).strip())
             for name in ("scene", "surface", "lighting", "composition", "mood")
@@ -377,6 +465,13 @@ class CollectionManager:
             and scene_only_prompt.raw_prompt.strip()
         ):
             scene_only_compiled = _compile_scene_only(scene_only_prompt)
+            if len(scene_only_compiled) > MAX_SCENE_PROMPT_CHARS:
+                raise StudioError(
+                    "invalid_input",
+                    "Hybrid scene-only prompt must be at most "
+                    f"{MAX_SCENE_PROMPT_CHARS} characters.",
+                    400,
+                )
         snapshot = CollectionSceneSnapshot(
             id=preset.id,
             version=preset.version,
@@ -386,8 +481,13 @@ class CollectionManager:
             custom=preset.custom,
             prompt=prompt,
             compiled_prompt=compiled,
+            original_compiled_prompt=original_creative,
+            creative_prompt_modified=creative_modified,
             scene_only_prompt=scene_only_prompt,
             scene_only_compiled_prompt=scene_only_compiled,
+            original_scene_only_compiled_prompt=original_scene_only,
+            scene_only_prompt_modified=scene_only_modified,
+            prompt_source=prompt_source,
         )
         return snapshot, preset.modes
 
@@ -524,6 +624,7 @@ class CollectionManager:
                 Path(td),
                 "0" * 32,
                 self.supervisor.allow_cloud,
+                fixture_mode=self.supervisor.worker_plugin is not None,
             )
 
     def _build_plan(
@@ -549,6 +650,7 @@ class CollectionManager:
             normalization=info.normalization,
         )
         scene_snapshot, _modes = self._resolve_scene(request)
+        prompt_lineage = _prompt_lineage_for_scene(scene_snapshot)
         background_info, background_request = self._resolve_background(
             request,
             scene_snapshot.mode,
@@ -557,7 +659,10 @@ class CollectionManager:
         )
         methods_by_id = {
             method.id: method
-            for method in available_methods(self.supervisor.allow_cloud)
+            for method in available_methods(
+                self.supervisor.allow_cloud,
+                fixture_mode=self.supervisor.worker_plugin is not None,
+            )
         }
         seen: set[str] = set()
         total_candidates = sum(m.candidate_count for m in request.methods)
@@ -715,6 +820,7 @@ class CollectionManager:
                     shadow=advanced.shadow,
                     alpha_policy=advanced.alpha_policy,
                     cloud_cost_authorization=cloud_auth,
+                    prompt_lineage=prompt_lineage,
                 )
                 _spec, summary = self._validate_request(generation)
                 estimated_credits = (
@@ -772,10 +878,25 @@ class CollectionManager:
                 "exact-pixel preservation checks are relative to the normalized "
                 "working reference."
             )
+        if scene_snapshot.prompt_source == "preset_edited":
+            edited = []
+            if scene_snapshot.creative_prompt_modified:
+                edited.append("Creative")
+            if scene_snapshot.scene_only_prompt_modified:
+                edited.append("Hybrid scene-only")
+            warnings.append(
+                "Per-collection scene prompt edited (" + " and ".join(edited) + "); "
+                f"original preset {scene_snapshot.id} v{scene_snapshot.version} is preserved, "
+                "and effective prompts/overrides are included in the immutable plan hash."
+            )
         if scene_snapshot.mode == "scene_locked":
             warnings.append(
                 "Scene-locked mode reuses the exact selected background artifact; identical background pixels across generative methods are not promised."
             )
+            if scene_snapshot.prompt_source == "preset_edited":
+                warnings.append(
+                    "Scene-locked background artifact is not modified by generative prompt edits; editing prompts does not modify or regenerate the locked background."
+                )
         if cloud_authorization_required:
             warnings.append(
                 "Cloud candidates require explicit per-collection cost authorization and are never retried automatically or replaced by a local fallback."
@@ -1378,6 +1499,12 @@ class CollectionManager:
                     "A rejection reason is required.",
                     400,
                 )
+            if request.decision == "rejected" and len(reason) < 3:
+                raise StudioError(
+                    "invalid_input",
+                    "A meaningful rejection reason is required.",
+                    400,
+                )
             run_id = candidate["run_id"]
             actual_sha, _width, _height = self._run_output_info(run_id)
             if not actual_sha:
@@ -1404,6 +1531,7 @@ class CollectionManager:
                 decision=request.decision,
                 reviewer=reviewer,
                 reason=reason,
+                review_checklist=request.review_checklist or ReviewChecklist(),
                 created_at=_now(),
                 scope="collection_identity_review",
                 commercial_publication_approval=False,
@@ -1476,7 +1604,10 @@ class CollectionManager:
             method = next(
                 (
                     m
-                    for m in available_methods(self.supervisor.allow_cloud)
+                    for m in available_methods(
+                        self.supervisor.allow_cloud,
+                        fixture_mode=self.supervisor.worker_plugin is not None,
+                    )
                     if m.id == candidate["method_id"]
                 ),
                 None,
@@ -1605,3 +1736,33 @@ class CollectionManager:
             self._save(record)
             self._condition.notify_all()
             return self._public(record)
+
+    def export_plan(self, collection_id: str) -> CollectionExportPlan:
+        """Read-only approved-only export eligibility snapshot."""
+        self.ensure_started()
+        with self._lock:
+            self._reload_locked()
+            record = self._records.get(collection_id)
+            if record is None:
+                raise StudioError("not_found", "Collection unavailable.", 404)
+            snapshot = copy.deepcopy(record)
+        return build_export_plan(snapshot, self.runs_root)
+
+    def export_package(
+        self, collection_id: str, request: CollectionExportRequest | None = None
+    ) -> tuple[Path, dict[str, Any]]:
+        """Build an approved-only ZIP from one frozen collection snapshot."""
+        self.ensure_started()
+        with self._lock:
+            self._reload_locked()
+            record = self._records.get(collection_id)
+            if record is None:
+                raise StudioError("not_found", "Collection unavailable.", 404)
+            snapshot = copy.deepcopy(record)
+        expected = request.expected_snapshot_hash if request is not None else None
+        return build_export_package(
+            snapshot,
+            self.runs_root,
+            self.state_root,
+            expected_snapshot_hash=expected,
+        )

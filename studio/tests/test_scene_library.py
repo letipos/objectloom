@@ -134,6 +134,7 @@ def test_scene_library_manifest_replaces_preview_and_exposes_provenance(tmp_path
         )
         # Other presets and custom scene retain their procedural fallbacks.
         for scene_id in (
+            "quiet-craft-natural-canvas-v3-1",
             "quiet-craft-natural-canvas-v2",
             "mediterranean-minimal",
             "sculptural-editorial",
@@ -178,6 +179,35 @@ def test_missing_or_referenced_scene_artifact_keeps_procedural_fallback(tmp_path
         assert gallery["preview_kind"] == "procedural_illustration"
         backgrounds = call(app, "GET", "/api/v1/backgrounds").json()
         assert all(item["run_id"] != referenced_run for item in backgrounds)
+    finally:
+        app.state.collections.close()
+        app.state.supervisor.close()
+
+
+def test_v2_generated_preview_lineage_is_preserved_and_not_relabelled_v31(tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    run_id = "20261222T100000000000Z-dddd4444-creative"
+    write_scene_run(runs, run_id)
+    state = tmp_path / "state"
+    write_registry(state, "quiet-craft-natural-canvas-v2", run_id)
+    app = create_app(runs, state_root=state, worker_plugin=PLUGIN, allow_cloud=False)
+    try:
+        scenes = {
+            scene["id"]: scene for scene in call(app, "GET", "/api/v1/scenes").json()
+        }
+        v2 = scenes["quiet-craft-natural-canvas-v2"]
+        v31 = scenes["quiet-craft-natural-canvas-v3-1"]
+        assert v2["preview_kind"] == "generated_photograph"
+        assert v2["preview_image"] == f"/api/v1/runs/{run_id}/artifacts/output"
+        assert v2["generated_scene"]["run_id"] == run_id
+        # V3.1 uses the approved procedural fallback labelled illustrative and
+        # does not claim the V2 generated artifact as a verified V3.1 render.
+        assert v31["preview_kind"] == "procedural_illustration"
+        assert v31["preview_image"] == "/scenes/quiet-craft-natural-canvas-v2.png"
+        assert v31["generated_scene"] is None
+        assert "not a verified v3.1" in v31["preview_note"].lower()
+        assert "v2" in v31["preview_note"].lower()
     finally:
         app.state.collections.close()
         app.state.supervisor.close()
