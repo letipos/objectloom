@@ -23,7 +23,7 @@
 | :---: | :---: | :---: |
 | <img src="assets/showcase/signature-collection/cup.png" alt="Generated product-photography candidate: hand-painted yellow ceramic cup with blue interior, red handle and ornamental heart border on warm ivory canvas" width="260"> | <img src="assets/showcase/one-object-three-contexts/cup-quiet-gallery.png" alt="Generated product-photography candidate: the same hand-painted ceramic cup on a warm limestone surface in a quiet gallery setting with diffused daylight" width="260"> | <img src="assets/showcase/one-object-three-contexts/cup-sculptural-editorial.png" alt="Generated product-photography candidate: the same hand-painted ceramic cup on dark charcoal stone against a deep graphite background with sculptural light" width="260"> |
 
-**Same object. Infinite contexts.** One hand-painted ceramic cup from the same normalized reference, generated with **FLUX 3.1 Image Quality** Creative reference editing (768 × 1024 PNG) across three versioned scene directions: Quiet Craft — Natural Canvas V3.1, Quiet Gallery v1 and Sculptural Editorial v1. Generative candidates, **not ordinary studio photographs**; identity review is **not reviewed**. Style-consistent prompts change photographic context, not a guarantee of identity or identical pixels. Original PNGs keep identical bytes and Content Credentials (`caBX`); structural presence is not cryptographic validation.
+**Same object. Infinite contexts.** 
 
 Objectloom is a local-first visual AI engine and Studio for controllable product photography: **Reference → Scene → Generate → Compare → Evaluate → Approve → Export**. Bring a real reference, choose a scene, select local or cloud intelligence, inspect applicable evidence, record a human decision and export only approved results.
 
